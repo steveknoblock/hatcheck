@@ -13,3 +13,15 @@ hatcheck-server
 .env
 .env.*
 !.env.example
+
+# local env files
+.env*.local
+
+# macOS
+.DS_Store
+*.pem
+/hatcheck-server
+/.hatcheck.pid
+/hatcheck.log
+/backups/
+*:Zone.Identifier

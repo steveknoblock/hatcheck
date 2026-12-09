@@ -1,6 +1,6 @@
 # Hatcheck
-hatcheck
-hatcheck-server
+/hatcheck
+/hatcheck-server
 /backups/
 /objects/
 /metadata/
@@ -14,3 +14,6 @@ hatcheck-server
 .env
 .env.*
 !.env.example
+/.hatcheck.pid
+/hatcheck.log
+*:Zone.Identifier

@@ -17,3 +17,4 @@
 /.hatcheck.pid
 /hatcheck.log
 *:Zone.Identifier
+docker-compose.override.yml

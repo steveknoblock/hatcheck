@@ -53,24 +53,25 @@ func New(metaPath string, indexes ...Index) (*Store, error) {
 	return s, nil
 }
 
-// load reads the log file at startup. The on-disk format is
-// newline-delimited JSON (NDJSON) — one compact JSON Entry per line — so
-// that individual writes can be true appends (os.O_APPEND) rather than
-// rewrites of the entire file. See migrateToNDJSON for the one-time
-// upgrade path from the older single-JSON-array format.
+// load reads the log file at startup. The on-disk format is a header line
+// (see header.go) followed by newline-delimited JSON (NDJSON) — one compact
+// JSON Entry per line — so that individual writes can be true appends
+// (os.O_APPEND) rather than rewrites of the entire file.
+//
+// Older logs are upgraded once, on the first boot that sees them: the
+// single-JSON-array format is rewritten as NDJSON (migrateToNDJSON), and an
+// NDJSON log without a header has one added (addLogHeader). A new or empty
+// log is created with a header straight away.
 func (s *Store) load() error {
 	data, err := os.ReadFile(s.logPath)
-	if os.IsNotExist(err) {
-		return nil
-	}
-	if err != nil {
+	if err != nil && !os.IsNotExist(err) {
 		return err
 	}
-	if len(data) == 0 {
-		return nil
+	if len(bytes.TrimSpace(data)) == 0 {
+		return s.createLog()
 	}
 
-	if trimmed := bytes.TrimLeft(data, " \t\r\n"); len(trimmed) > 0 && trimmed[0] == '[' {
+	if trimmed := bytes.TrimLeft(data, " \t\r\n"); trimmed[0] == '[' {
 		// Legacy format: the whole log was one JSON array. Parse it as
 		// before, then migrate the file on disk to NDJSON so every
 		// subsequent write can be a real append.
@@ -80,7 +81,17 @@ func (s *Store) load() error {
 		return s.migrateToNDJSON(data)
 	}
 
-	return s.loadNDJSON(data)
+	header, rest, err := SplitLogHeader(data)
+	if err != nil {
+		return fmt.Errorf("%s: %w", s.logPath, err)
+	}
+	if header != nil {
+		return s.loadNDJSON(rest, 1)
+	}
+	if err := s.loadNDJSON(data, 0); err != nil {
+		return err
+	}
+	return s.addLogHeader(data)
 }
 
 // loadNDJSON parses one JSON Entry per line. A trailing line that fails to
@@ -88,37 +99,87 @@ func (s *Store) load() error {
 // dropped with a warning rather than failing to boot; a malformed line
 // anywhere else in the file is treated as real corruption and returned as
 // an error, since dropping it would silently lose a committed entry.
-func (s *Store) loadNDJSON(data []byte) error {
-	var lines [][]byte
-	for _, line := range bytes.Split(data, []byte("\n")) {
+// skipped is the number of lines before data (the header, if any), so
+// error messages count lines the way an editor would.
+func (s *Store) loadNDJSON(data []byte, skipped int) error {
+	type numbered struct {
+		n    int
+		line []byte
+	}
+	var lines []numbered
+	for i, line := range bytes.Split(data, []byte("\n")) {
 		line = bytes.TrimRight(line, "\r")
 		if len(bytes.TrimSpace(line)) == 0 {
 			continue
 		}
-		lines = append(lines, line)
+		lines = append(lines, numbered{skipped + i + 1, line})
 	}
 
 	s.Log = make([]Entry, 0, len(lines))
-	for i, line := range lines {
+	for i, l := range lines {
 		var entry Entry
-		if err := json.Unmarshal(line, &entry); err != nil {
+		if err := json.Unmarshal(l.line, &entry); err != nil {
 			if i == len(lines)-1 {
 				log.Printf("metadata: dropping unparsable trailing log line (likely an interrupted write): %v", err)
 				continue
 			}
-			return fmt.Errorf("corrupt log entry on line %d of %s: %w", i+1, s.logPath, err)
+			return fmt.Errorf("corrupt log entry on line %d of %s: %w", l.n, s.logPath, err)
 		}
 		s.Log = append(s.Log, entry)
 	}
 	return nil
 }
 
+// createLog writes a new log containing only a header.
+func (s *Store) createLog() error {
+	if err := WriteFileAtomic(s.logPath, NewLogHeader(time.Now()).Line(), 0644); err != nil {
+		return fmt.Errorf("creating metadata log: %w", err)
+	}
+	return nil
+}
+
+// logCreated is the creation time recorded in the header of an upgraded
+// log: the time of its first entry, which is when the log really began,
+// or now if it has none.
+func (s *Store) logCreated() time.Time {
+	if len(s.Log) > 0 && !s.Log[0].Created.IsZero() {
+		return s.Log[0].Created
+	}
+	return time.Now()
+}
+
+// addLogHeader upgrades an NDJSON log written before headers existed by
+// rewriting it with a header line in front. The entries are kept byte for
+// byte. Like migrateToNDJSON this is a one-time full rewrite, and the
+// original is preserved alongside it.
+func (s *Store) addLogHeader(original []byte) error {
+	backupPath := s.logPath + ".pre-header.bak"
+	if _, err := os.Stat(backupPath); os.IsNotExist(err) {
+		if err := WriteFileAtomic(backupPath, original, 0644); err != nil {
+			return fmt.Errorf("backing up log before adding header: %w", err)
+		}
+	}
+
+	header := NewLogHeader(s.logCreated())
+	buf := make([]byte, 0, len(original)+128)
+	buf = append(buf, header.Line()...)
+	buf = append(buf, original...)
+	if err := WriteFileAtomic(s.logPath, buf, 0644); err != nil {
+		return fmt.Errorf("adding header to log: %w", err)
+	}
+
+	log.Printf("metadata: added format header (version %d) to %s (%d entries); original preserved at %s",
+		header.Version, s.logPath, len(s.Log), backupPath)
+	return nil
+}
+
 // migrateToNDJSON rewrites the log file from the legacy single-JSON-array
-// format to NDJSON. This is a one-time full rewrite (not a hot path — it
-// runs once per store, on the first boot after upgrading), so the cost
-// that motivated moving away from whole-file rewrites elsewhere doesn't
-// apply here. The original file is preserved alongside it so the
-// migration is inspectable and reversible if anything looks wrong.
+// format to NDJSON with a header. This is a one-time full rewrite (not a
+// hot path — it runs once per store, on the first boot after upgrading),
+// so the cost that motivated moving away from whole-file rewrites
+// elsewhere doesn't apply here. The original file is preserved alongside
+// it so the migration is inspectable and reversible if anything looks
+// wrong.
 func (s *Store) migrateToNDJSON(original []byte) error {
 	backupPath := s.logPath + ".pre-ndjson.bak"
 	if _, err := os.Stat(backupPath); os.IsNotExist(err) {
@@ -128,6 +189,7 @@ func (s *Store) migrateToNDJSON(original []byte) error {
 	}
 
 	var buf bytes.Buffer
+	buf.Write(NewLogHeader(s.logCreated()).Line())
 	for _, entry := range s.Log {
 		data, err := json.Marshal(entry)
 		if err != nil {
@@ -137,7 +199,7 @@ func (s *Store) migrateToNDJSON(original []byte) error {
 		buf.WriteByte('\n')
 	}
 
-	if err := os.WriteFile(s.logPath, buf.Bytes(), 0644); err != nil {
+	if err := WriteFileAtomic(s.logPath, buf.Bytes(), 0644); err != nil {
 		return fmt.Errorf("writing migrated ndjson log: %w", err)
 	}
 

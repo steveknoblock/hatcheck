@@ -569,16 +569,24 @@ func TestStore_MigratesLegacyArrayFormatOnLoad(t *testing.T) {
 		t.Errorf("expected pre-migration backup to exist: %v", err)
 	}
 
-	// ...and the live file should now be one compact JSON object per line.
+	// ...and the live file should now be a header followed by one compact
+	// JSON object per line.
 	migrated, err := os.ReadFile(dir + "/log.json")
 	if err != nil {
 		t.Fatalf("failed to read migrated log: %v", err)
 	}
 	lines := bytes.Split(bytes.TrimRight(migrated, "\n"), []byte("\n"))
-	if len(lines) != 2 {
-		t.Fatalf("expected 2 NDJSON lines after migration, got %d", len(lines))
+	if len(lines) != 3 {
+		t.Fatalf("expected a header and 2 NDJSON lines after migration, got %d lines", len(lines))
 	}
-	for i, line := range lines {
+	var header LogHeader
+	if err := json.Unmarshal(lines[0], &header); err != nil || header.Format != LogFormat || header.Version != LogVersion {
+		t.Errorf("expected first line to be a version %d header, got %s", LogVersion, lines[0])
+	}
+	if want := time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC); !header.Created.Equal(want) {
+		t.Errorf("expected header created %v (first entry), got %v", want, header.Created)
+	}
+	for i, line := range lines[1:] {
 		var entry Entry
 		if err := json.Unmarshal(line, &entry); err != nil {
 			t.Errorf("migrated line %d is not valid standalone JSON: %v", i, err)

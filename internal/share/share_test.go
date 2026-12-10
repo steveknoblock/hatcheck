@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/steveknoblock/hatcheck/internal/metadata"
 )
 
 // --- Test helpers ---
@@ -681,5 +683,79 @@ func TestTraverse_Relation(t *testing.T) {
 	}
 	if len(visited) != 3 {
 		t.Errorf("expected 3 visited hashes (relation + from + to), got %d", len(visited))
+	}
+}
+
+// --- Log header ---
+
+func TestExport_LeavesOutLogHeader(t *testing.T) {
+	srcObj, srcMeta, srcDir := newTestEnv(t)
+	hash := "aabbcc001122334455667788990011aa"
+	writeObject(t, srcObj, hash, "content")
+	entry, _ := json.Marshal(stashEntry(hash, []string{}))
+	logData := append(metadata.NewLogHeader(time.Now()).Line(), append(entry, '\n')...)
+	if err := os.WriteFile(filepath.Join(srcMeta, "log.json"), logData, 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	archivePath := filepath.Join(srcDir, "export.tar.gz")
+	if err := Export(srcObj, srcMeta, "bob", "", "", archivePath); err != nil {
+		t.Fatalf("Export: %v", err)
+	}
+	if strings.Contains(string(readLogFromArchive(t, archivePath)), metadata.LogFormat) {
+		t.Error("the log header must not be exported as an entry")
+	}
+}
+
+func TestImport_CreatesDestinationLogWithHeader(t *testing.T) {
+	srcObj, srcMeta, srcDir := newTestEnv(t)
+	hash := "aabbcc001122334455667788990011aa"
+	writeObject(t, srcObj, hash, "content")
+	writeLog(t, srcMeta, []map[string]interface{}{stashEntry(hash, []string{})})
+
+	archivePath := filepath.Join(srcDir, "export.tar.gz")
+	if err := Export(srcObj, srcMeta, "bob", "", "", archivePath); err != nil {
+		t.Fatalf("Export: %v", err)
+	}
+	dstObj, dstMeta, _ := newTestEnv(t)
+	if err := Import(archivePath, dstObj, dstMeta); err != nil {
+		t.Fatalf("Import: %v", err)
+	}
+
+	data, err := os.ReadFile(filepath.Join(dstMeta, "log.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, rest, err := metadata.SplitLogHeader(data)
+	if err != nil || h == nil {
+		t.Fatalf("expected destination log to start with a header, got h=%v err=%v", h, err)
+	}
+	if n := strings.Count(string(rest), "\n"); n != 1 {
+		t.Errorf("expected 1 entry after the header, got %d lines", n)
+	}
+}
+
+func TestImport_RefusesNewerDestinationLog(t *testing.T) {
+	srcObj, srcMeta, srcDir := newTestEnv(t)
+	hash := "aabbcc001122334455667788990011aa"
+	writeObject(t, srcObj, hash, "content")
+	writeLog(t, srcMeta, []map[string]interface{}{stashEntry(hash, []string{})})
+
+	archivePath := filepath.Join(srcDir, "export.tar.gz")
+	if err := Export(srcObj, srcMeta, "bob", "", "", archivePath); err != nil {
+		t.Fatalf("Export: %v", err)
+	}
+	dstObj, dstMeta, _ := newTestEnv(t)
+	newer := `{"format":"hatcheck-log","version":99,"created":"2030-01-01T00:00:00Z"}` + "\n"
+	if err := os.WriteFile(filepath.Join(dstMeta, "log.json"), []byte(newer), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := Import(archivePath, dstObj, dstMeta); err == nil {
+		t.Fatal("expected Import to refuse a destination log in a newer format")
+	}
+	after, _ := os.ReadFile(filepath.Join(dstMeta, "log.json"))
+	if string(after) != newer {
+		t.Error("a refused destination log must not be modified")
 	}
 }

@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/steveknoblock/hatcheck/internal/metadata"
 )
 
 // Manifest records provenance information for an export.
@@ -174,8 +176,14 @@ func Export(objPath, metaPath, source, name, namespace, outPath string) error {
 
 // Import unpacks a tar.gz archive into the destination CAS and metadata store.
 // The source from the manifest is used to prefix name labels.
-// Existing CAS objects are silently skipped.
+// Existing CAS objects are silently skipped. The destination log's header
+// is checked before anything is written, so an import into a store whose
+// log is in a newer format than this build understands changes nothing.
 func Import(archivePath, objPath, metaPath string) error {
+	if err := checkDestinationLog(metaPath); err != nil {
+		return err
+	}
+
 	f, err := os.Open(archivePath)
 	if err != nil {
 		return fmt.Errorf("opening archive: %w", err)
@@ -514,11 +522,13 @@ func filterLog(entries []json.RawMessage, hashes map[string]bool, names []string
 
 // --- Log helpers ---
 
-// readLog reads the live store's on-disk log, which is NDJSON (one
-// compact JSON entry per line) — this package works directly off the raw
-// log independent of a running Store (see the note below on why it
-// doesn't just call into internal/metadata for this), so it needs its own
-// understanding of that format rather than importing metadata's.
+// readLog reads the live store's on-disk log: a header line followed by
+// NDJSON (one compact JSON entry per line). This package works directly
+// off the raw log, independent of a running Store, but takes the header
+// rules from internal/metadata so there is one definition of which log
+// formats are readable. The header is checked and left out; only entries
+// are returned. A log written before headers existed is read as entries
+// from its first line.
 //
 // A store that has never been opened via metadata.Store.load() could
 // still be sitting in the older single-JSON-array format, so that shape
@@ -543,6 +553,11 @@ func readLog(metaPath string) ([]json.RawMessage, error) {
 			return nil, err
 		}
 		return entries, nil
+	}
+
+	_, data, err = metadata.SplitLogHeader(data)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", logPath, err)
 	}
 
 	var entries []json.RawMessage
@@ -603,12 +618,16 @@ func prefixNameLabels(entries []json.RawMessage, source string) ([]json.RawMessa
 // a real append (O_APPEND), not a read-modify-rewrite of the whole file,
 // for the same reason Store.appendLine avoids it.
 //
-// If the destination log doesn't exist yet, it's created fresh. If it
-// exists but is still in the legacy single-JSON-array format (a store
-// that predates the NDJSON migration and has never been opened via
-// metadata.Store.load()), it's migrated to NDJSON first so the append
-// below lands on a consistent file rather than corrupting it by mixing
-// formats.
+// If the destination log doesn't exist yet (or is empty), it's created
+// with a header. If it exists but is still in the legacy single-JSON-array
+// format (a store that predates the NDJSON migration and has never been
+// opened via metadata.Store.load()), it's migrated to NDJSON with a header
+// first so the append below lands on a consistent file rather than
+// corrupting it by mixing formats. An NDJSON log with a header is checked
+// first, so entries are never appended to a log in a newer format than
+// this build understands. An NDJSON log without a header is appended to
+// as it is; metadata.Store.load() adds the header the next time the store
+// opens.
 func mergeLog(metaPath string, entries []json.RawMessage) error {
 	if err := os.MkdirAll(metaPath, 0755); err != nil {
 		return err
@@ -616,27 +635,37 @@ func mergeLog(metaPath string, entries []json.RawMessage) error {
 
 	logPath := filepath.Join(metaPath, "log.json")
 
-	if data, err := os.ReadFile(logPath); err == nil {
-		if trimmed := bytes.TrimLeft(data, " \t\r\n"); len(trimmed) > 0 && trimmed[0] == '[' {
-			var existing []json.RawMessage
-			if err := json.Unmarshal(data, &existing); err != nil {
-				return fmt.Errorf("parsing legacy log for migration: %w", err)
-			}
-			var buf bytes.Buffer
-			for _, raw := range existing {
-				var compact bytes.Buffer
-				if err := json.Compact(&compact, raw); err != nil {
-					return fmt.Errorf("compacting entry during legacy migration: %w", err)
-				}
-				buf.Write(compact.Bytes())
-				buf.WriteByte('\n')
-			}
-			if err := os.WriteFile(logPath, buf.Bytes(), 0644); err != nil {
-				return fmt.Errorf("migrating legacy log before merge: %w", err)
-			}
-		}
-	} else if !os.IsNotExist(err) {
+	data, err := os.ReadFile(logPath)
+	if err != nil && !os.IsNotExist(err) {
 		return err
+	}
+	switch trimmed := bytes.TrimLeft(data, " \t\r\n"); {
+	case len(trimmed) == 0:
+		if err := metadata.WriteFileAtomic(logPath, metadata.NewLogHeader(time.Now()).Line(), 0644); err != nil {
+			return fmt.Errorf("creating destination log: %w", err)
+		}
+	case trimmed[0] == '[':
+		var existing []json.RawMessage
+		if err := json.Unmarshal(data, &existing); err != nil {
+			return fmt.Errorf("parsing legacy log for migration: %w", err)
+		}
+		var buf bytes.Buffer
+		buf.Write(metadata.NewLogHeader(legacyCreated(existing)).Line())
+		for _, raw := range existing {
+			var compact bytes.Buffer
+			if err := json.Compact(&compact, raw); err != nil {
+				return fmt.Errorf("compacting entry during legacy migration: %w", err)
+			}
+			buf.Write(compact.Bytes())
+			buf.WriteByte('\n')
+		}
+		if err := metadata.WriteFileAtomic(logPath, buf.Bytes(), 0644); err != nil {
+			return fmt.Errorf("migrating legacy log before merge: %w", err)
+		}
+	default:
+		if _, _, err := metadata.SplitLogHeader(data); err != nil {
+			return fmt.Errorf("%s: %w", logPath, err)
+		}
 	}
 
 	f, err := os.OpenFile(logPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
@@ -663,6 +692,42 @@ func mergeLog(metaPath string, entries []json.RawMessage) error {
 		}
 	}
 	return nil
+}
+
+// checkDestinationLog refuses a destination log whose header names another
+// format or a newer version. A missing, empty, legacy or header-less log
+// is fine: mergeLog creates or upgrades it.
+func checkDestinationLog(metaPath string) error {
+	logPath := filepath.Join(metaPath, "log.json")
+	data, err := os.ReadFile(logPath)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if trimmed := bytes.TrimLeft(data, " \t\r\n"); len(trimmed) == 0 || trimmed[0] == '[' {
+		return nil
+	}
+	if _, _, err := metadata.SplitLogHeader(data); err != nil {
+		return fmt.Errorf("%s: %w", logPath, err)
+	}
+	return nil
+}
+
+// legacyCreated returns the time of the first entry in a legacy log, used
+// as the creation time in the header it gets on migration, or now if the
+// log has no readable first entry.
+func legacyCreated(entries []json.RawMessage) time.Time {
+	if len(entries) > 0 {
+		var first struct {
+			Created time.Time `json:"created"`
+		}
+		if json.Unmarshal(entries[0], &first) == nil && !first.Created.IsZero() {
+			return first.Created
+		}
+	}
+	return time.Now()
 }
 
 // --- Tar helpers ---

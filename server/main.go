@@ -685,6 +685,7 @@ func revokeHandler(w http.ResponseWriter, req *http.Request, meta *metadata.Stor
 }
 
 func main() {
+	logBuildInfo()
 	cfg := LoadConfig()
 
 	// Initialise the CAS with a SHA-256 hash function.

@@ -1,6 +1,7 @@
 # Hatcheck
 /hatcheck
 /hatcheck-server
+/cmd/hatcheck/hatcheck
 /backups/
 /objects/
 /metadata/

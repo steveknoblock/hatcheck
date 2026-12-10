@@ -3,12 +3,17 @@
 # Keep this script in the Hatcheck project directory (next to hatcheck-server).
 #
 #   ./hatcheck.sh build     compile ./server into ./hatcheck-server
-#   ./hatcheck.sh start     run it in the background (builds first if missing)
+#   ./hatcheck.sh start     build, then run it in the background
 #   ./hatcheck.sh start -f  same, but first stop whatever is holding port 8090
 #   ./hatcheck.sh stop      stop it (SIGTERM, then wait)
-#   ./hatcheck.sh restart   stop, free the port if needed, start
+#   ./hatcheck.sh restart   build, then stop, free the port if needed, start
 #   ./hatcheck.sh status
 #   ./hatcheck.sh logs      follow the log (Ctrl-C to leave)
+#
+# start and restart always rebuild, so the binary can never lag behind the
+# checked-out source (a stale binary once refused to read an NDJSON log).
+# Go's build cache makes an unchanged rebuild take about a second. If the
+# build fails, restart leaves the running server alone.
 #
 # Settings (HATCHECK_DATA, HATCHECK_META, HATCHECK_UI) are read from .env if present.
 set -u
@@ -63,14 +68,20 @@ free_port() {
   return 1
 }
 
+# Build to a temporary file and rename it into place, so the binary of a
+# running server is replaced atomically rather than overwritten mid-run.
 do_build() {
-  echo "Building $bin ..."
-  go build -o "$bin" ./server/
+  local branch
+  branch=$(git branch --show-current 2>/dev/null)
+  echo "Building $bin from ${branch:-unknown branch} ..."
+  go build -o "$bin.new" ./server/ || { rm -f "$bin.new"; echo "Build failed." >&2; return 1; }
+  mv -f "$bin.new" "$bin"
 }
 
 do_start() {
   local force=${1:-0} pid; pid=$(running_pid)
   if [[ -n $pid ]]; then echo "Already running (pid $pid)."; return 0; fi
+  if [[ ${2:-} != built ]]; then do_build || return 1; fi
   local owner opid opname
   owner=$(port_owner)
   if [[ -n $owner ]]; then
@@ -83,7 +94,6 @@ do_start() {
       return 1
     fi
   fi
-  [[ -x $bin ]] || do_build || return 1
   if [[ -f .env ]]; then set -a; source .env; set +a; fi
   setsid nohup "$bin" >>"$logfile" 2>&1 < /dev/null &
   echo $! > "$pidfile"
@@ -121,7 +131,7 @@ case "${1:-}" in
   build)   do_build ;;
   start)   if [[ ${2:-} == -f ]]; then do_start 1; else do_start 0; fi ;;
   stop)    do_stop ;;
-  restart) do_stop && do_start 1 ;;
+  restart) do_build && do_stop && do_start 1 built ;;
   status)  do_status ;;
   logs)    tail -n 50 -f "$logfile" ;;
   *)       echo "Usage: $0 {build|start|stop|restart|status|logs}" >&2; exit 2 ;;

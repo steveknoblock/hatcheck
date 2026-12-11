@@ -73,6 +73,8 @@ hatcheck query -index size -key <hash>
 
 Indexes that need to undo earlier entries or join several kinds of state (capabilities and roles) are not projections; they implement the `Index` interface by hand and are registered separately. See [docs/indexing.md](docs/indexing.md) for the full guide.
 
+For how the metadata log is protected from corruption, and what it does not protect against, see [docs/log-integrity.md](docs/log-integrity.md).
+
 
 ## Why Claude AI?
 

@@ -62,6 +62,9 @@ func New(metaPath string, indexes ...Index) (*Store, error) {
 // single-JSON-array format is rewritten as NDJSON (migrateToNDJSON), and an
 // NDJSON log without a header has one added (addLogHeader). A new or empty
 // log is created with a header straight away.
+//
+// The end of an NDJSON log is repaired before anything is appended to it
+// (see repairTail), so the file on disk always matches what was loaded.
 func (s *Store) load() error {
 	data, err := os.ReadFile(s.logPath)
 	if err != nil && !os.IsNotExist(err) {
@@ -86,12 +89,48 @@ func (s *Store) load() error {
 		return fmt.Errorf("%s: %w", s.logPath, err)
 	}
 	if header != nil {
-		return s.loadNDJSON(rest, 1)
-	}
-	if err := s.loadNDJSON(data, 0); err != nil {
+		if rest == nil {
+			// The header is the whole file and has no newline after it
+			// (only a hand edit leaves it so). Add one, or the first
+			// append would land on the header's line.
+			if err := appendAndSync(s.logPath, []byte("\n")); err != nil {
+				return fmt.Errorf("adding missing newline after log header: %w", err)
+			}
+		}
+		t, err := s.loadNDJSON(rest, 1)
+		if err != nil {
+			return err
+		}
+		_, err = s.repairTail(rest, len(data)-len(rest), t)
 		return err
 	}
-	return s.addLogHeader(data)
+
+	t, err := s.loadNDJSON(data, 0)
+	if err != nil {
+		return err
+	}
+	repaired, err := s.repairTail(data, 0, t)
+	if err != nil {
+		return err
+	}
+	if len(bytes.TrimSpace(repaired)) == 0 {
+		return s.createLog()
+	}
+	return s.addLogHeader(repaired)
+}
+
+// logTail describes what loadNDJSON found at the end of the log, so
+// repairTail can make the file match what was loaded.
+type logTail struct {
+	// broken is true when the last line did not parse and was dropped.
+	// cut is where that line starts; everything from cut on is the broken
+	// fragment.
+	broken bool
+	cut    int
+
+	// unterminated is true when the last line parsed but has no newline
+	// after it, so the next append would land on the same line.
+	unterminated bool
 }
 
 // loadNDJSON parses one JSON Entry per line. A trailing line that fails to
@@ -101,33 +140,119 @@ func (s *Store) load() error {
 // an error, since dropping it would silently lose a committed entry.
 // skipped is the number of lines before data (the header, if any), so
 // error messages count lines the way an editor would.
-func (s *Store) loadNDJSON(data []byte, skipped int) error {
+//
+// loadNDJSON only reads. What it found at the end of the log is returned
+// for repairTail, which brings the file into line.
+func (s *Store) loadNDJSON(data []byte, skipped int) (logTail, error) {
 	type numbered struct {
-		n    int
-		line []byte
+		n          int
+		start      int
+		line       []byte
+		terminated bool
 	}
 	var lines []numbered
-	for i, line := range bytes.Split(data, []byte("\n")) {
-		line = bytes.TrimRight(line, "\r")
-		if len(bytes.TrimSpace(line)) == 0 {
-			continue
+	n := skipped
+	for pos := 0; pos < len(data); {
+		n++
+		line, next, terminated := data[pos:], len(data), false
+		if i := bytes.IndexByte(data[pos:], '\n'); i >= 0 {
+			line, next, terminated = data[pos:pos+i], pos+i+1, true
 		}
-		lines = append(lines, numbered{skipped + i + 1, line})
+		if len(bytes.TrimSpace(line)) > 0 {
+			lines = append(lines, numbered{n, pos, bytes.TrimRight(line, "\r"), terminated})
+		}
+		pos = next
 	}
 
+	var t logTail
 	s.Log = make([]Entry, 0, len(lines))
 	for i, l := range lines {
+		last := i == len(lines)-1
 		var entry Entry
 		if err := json.Unmarshal(l.line, &entry); err != nil {
-			if i == len(lines)-1 {
-				log.Printf("metadata: dropping unparsable trailing log line (likely an interrupted write): %v", err)
+			if last {
+				log.Printf("metadata: dropping unparsable trailing log line %d (likely an interrupted write): %v", l.n, err)
+				t.broken, t.cut = true, l.start
 				continue
 			}
-			return fmt.Errorf("corrupt log entry on line %d of %s: %w", l.n, s.logPath, err)
+			return logTail{}, fmt.Errorf("corrupt log entry on line %d of %s: %w", l.n, s.logPath, err)
 		}
 		s.Log = append(s.Log, entry)
+		if last && !l.terminated {
+			t.unterminated = true
+		}
 	}
-	return nil
+	return t, nil
+}
+
+// repairTail makes the end of the log file match what loadNDJSON loaded,
+// so the next append starts on a line of its own:
+//
+//   - A broken last line is copied to log.json.crash-<time> and then cut
+//     off the file. Left in place, the next append would land on the same
+//     line, and the boot after that would drop the new entry with it.
+//   - A complete last line with no newline after it gets one.
+//
+// data is the part of the file loadNDJSON parsed and offset is where it
+// starts in the file (after the header, if any). The repaired data is
+// returned. Nothing is written when the end of the log is already clean.
+func (s *Store) repairTail(data []byte, offset int, t logTail) ([]byte, error) {
+	switch {
+	case t.broken:
+		fragment := data[t.cut:]
+		crashPath := s.logPath + ".crash-" + time.Now().UTC().Format("20060102T150405.000000000Z")
+		if err := WriteFileAtomic(crashPath, fragment, 0644); err != nil {
+			return nil, fmt.Errorf("saving broken log line before trimming: %w", err)
+		}
+		if err := truncateAndSync(s.logPath, int64(offset+t.cut)); err != nil {
+			return nil, fmt.Errorf("trimming broken log line: %w", err)
+		}
+		log.Printf("metadata: trimmed %d bytes of an incomplete last line from %s; saved to %s",
+			len(fragment), s.logPath, crashPath)
+		return data[:t.cut], nil
+
+	case t.unterminated:
+		if err := appendAndSync(s.logPath, []byte("\n")); err != nil {
+			return nil, fmt.Errorf("adding missing newline at end of log: %w", err)
+		}
+		log.Printf("metadata: added a missing newline after the last entry of %s", s.logPath)
+		return append(data[:len(data):len(data)], '\n'), nil
+	}
+	return data, nil
+}
+
+// truncateAndSync cuts the file at path to size bytes and flushes it.
+func truncateAndSync(path string, size int64) error {
+	f, err := os.OpenFile(path, os.O_WRONLY, 0)
+	if err != nil {
+		return err
+	}
+	if err := f.Truncate(size); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		f.Close()
+		return err
+	}
+	return f.Close()
+}
+
+// appendAndSync appends data to the file at path and flushes it.
+func appendAndSync(path string, data []byte) error {
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		return err
+	}
+	if _, err := f.Write(data); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		f.Close()
+		return err
+	}
+	return f.Close()
 }
 
 // createLog writes a new log containing only a header.

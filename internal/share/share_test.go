@@ -759,3 +759,88 @@ func TestImport_RefusesNewerDestinationLog(t *testing.T) {
 		t.Error("a refused destination log must not be modified")
 	}
 }
+
+// --- Interrupted writes ---
+
+const brokenLine = `{"op":"stash","created":"2024-01-03T00:00:00Z","payload":{"hash":"interrupted-write`
+
+func TestExport_SkipsIncompleteLastLine(t *testing.T) {
+	srcObj, srcMeta, srcDir := newTestEnv(t)
+	hash := "aabbcc001122334455667788990011aa"
+	writeObject(t, srcObj, hash, "content")
+	entry, _ := json.Marshal(stashEntry(hash, []string{}))
+	logData := append(metadata.NewLogHeader(time.Now()).Line(), entry...)
+	logData = append(logData, '\n')
+	logData = append(logData, brokenLine...)
+	logPath := filepath.Join(srcMeta, "log.json")
+	if err := os.WriteFile(logPath, logData, 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	archivePath := filepath.Join(srcDir, "export.tar.gz")
+	if err := Export(srcObj, srcMeta, "bob", "", "", archivePath); err != nil {
+		t.Fatalf("Export should succeed with an incomplete last line, got: %v", err)
+	}
+	if strings.Contains(readLogFromArchive(t, archivePath), "interrupted-write") {
+		t.Error("the incomplete line must not be exported")
+	}
+	after, _ := os.ReadFile(logPath)
+	if string(after) != string(logData) {
+		t.Error("export must not modify the log")
+	}
+}
+
+func TestImport_RefusesDestinationWithIncompleteLastLine(t *testing.T) {
+	srcObj, srcMeta, srcDir := newTestEnv(t)
+	hash := "aabbcc001122334455667788990011aa"
+	writeObject(t, srcObj, hash, "content")
+	writeLog(t, srcMeta, []map[string]interface{}{stashEntry(hash, []string{})})
+	archivePath := filepath.Join(srcDir, "export.tar.gz")
+	if err := Export(srcObj, srcMeta, "bob", "", "", archivePath); err != nil {
+		t.Fatalf("Export: %v", err)
+	}
+
+	dstObj, dstMeta, _ := newTestEnv(t)
+	dst := append(metadata.NewLogHeader(time.Now()).Line(), brokenLine...)
+	dstPath := filepath.Join(dstMeta, "log.json")
+	if err := os.WriteFile(dstPath, dst, 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := Import(archivePath, dstObj, dstMeta); err == nil {
+		t.Fatal("expected Import to refuse a destination log with an incomplete last line")
+	}
+	after, _ := os.ReadFile(dstPath)
+	if string(after) != string(dst) {
+		t.Error("a refused destination log must not be modified")
+	}
+}
+
+func TestImport_UnterminatedDestinationLastLine(t *testing.T) {
+	srcObj, srcMeta, srcDir := newTestEnv(t)
+	hash := "aabbcc001122334455667788990011aa"
+	writeObject(t, srcObj, hash, "content")
+	writeLog(t, srcMeta, []map[string]interface{}{stashEntry(hash, []string{})})
+	archivePath := filepath.Join(srcDir, "export.tar.gz")
+	if err := Export(srcObj, srcMeta, "bob", "", "", archivePath); err != nil {
+		t.Fatalf("Export: %v", err)
+	}
+
+	dstObj, dstMeta, _ := newTestEnv(t)
+	existing, _ := json.Marshal(stashEntry("ffeedd001122334455667788990011aa", []string{}))
+	dst := append(metadata.NewLogHeader(time.Now()).Line(), existing...) // no final newline
+	if err := os.WriteFile(filepath.Join(dstMeta, "log.json"), dst, 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := Import(archivePath, dstObj, dstMeta); err != nil {
+		t.Fatalf("Import: %v", err)
+	}
+	data, _ := os.ReadFile(filepath.Join(dstMeta, "log.json"))
+	_, rest, _ := metadata.SplitLogHeader(data)
+	for i, line := range strings.Split(strings.TrimRight(string(rest), "\n"), "\n") {
+		if !json.Valid([]byte(line)) {
+			t.Errorf("line %d after import is not one valid entry: %q", i+1, line)
+		}
+	}
+}

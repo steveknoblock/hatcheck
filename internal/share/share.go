@@ -568,6 +568,14 @@ func readLog(metaPath string) ([]json.RawMessage, error) {
 		}
 		entries = append(entries, append([]byte(nil), line...))
 	}
+
+	// A last line that isn't valid JSON is an interrupted write (a crash
+	// mid-append), not a committed entry; the store drops it the same way
+	// and trims it from the file on its next boot. Skip it here so an
+	// export taken before that boot still works. The file is not changed.
+	if n := len(entries); n > 0 && !json.Valid(entries[n-1]) {
+		entries = entries[:n-1]
+	}
 	return entries, nil
 }
 
@@ -639,6 +647,7 @@ func mergeLog(metaPath string, entries []json.RawMessage) error {
 	if err != nil && !os.IsNotExist(err) {
 		return err
 	}
+	needNewline := false
 	switch trimmed := bytes.TrimLeft(data, " \t\r\n"); {
 	case len(trimmed) == 0:
 		if err := metadata.WriteFileAtomic(logPath, metadata.NewLogHeader(time.Now()).Line(), 0644); err != nil {
@@ -666,6 +675,9 @@ func mergeLog(metaPath string, entries []json.RawMessage) error {
 		if _, _, err := metadata.SplitLogHeader(data); err != nil {
 			return fmt.Errorf("%s: %w", logPath, err)
 		}
+		// If the last line has no newline after it, add one so the first
+		// merged entry starts on a line of its own.
+		needNewline = data[len(data)-1] != '\n'
 	}
 
 	f, err := os.OpenFile(logPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
@@ -674,6 +686,11 @@ func mergeLog(metaPath string, entries []json.RawMessage) error {
 	}
 	defer f.Close()
 
+	if needNewline {
+		if _, err := f.Write([]byte("\n")); err != nil {
+			return err
+		}
+	}
 	for _, raw := range entries {
 		// Entries sourced from an import archive may still be
 		// pretty-printed (Export writes the archive's log with
@@ -695,8 +712,10 @@ func mergeLog(metaPath string, entries []json.RawMessage) error {
 }
 
 // checkDestinationLog refuses a destination log whose header names another
-// format or a newer version. A missing, empty, legacy or header-less log
-// is fine: mergeLog creates or upgrades it.
+// format or a newer version, or whose last line is incomplete (a crash
+// mid-append that the store has not yet repaired: appending after it would
+// join the imported entries to the broken line). A missing, empty, legacy
+// or header-less log is fine: mergeLog creates or upgrades it.
 func checkDestinationLog(metaPath string) error {
 	logPath := filepath.Join(metaPath, "log.json")
 	data, err := os.ReadFile(logPath)
@@ -709,8 +728,23 @@ func checkDestinationLog(metaPath string) error {
 	if trimmed := bytes.TrimLeft(data, " \t\r\n"); len(trimmed) == 0 || trimmed[0] == '[' {
 		return nil
 	}
-	if _, _, err := metadata.SplitLogHeader(data); err != nil {
+	_, rest, err := metadata.SplitLogHeader(data)
+	if err != nil {
 		return fmt.Errorf("%s: %w", logPath, err)
+	}
+	if last := lastLine(rest); last != nil && !json.Valid(last) {
+		return fmt.Errorf("%s ends with an incomplete line (likely an interrupted write); start the server once to repair it, then import again", logPath)
+	}
+	return nil
+}
+
+// lastLine returns the last non-blank line of data, or nil if there is none.
+func lastLine(data []byte) []byte {
+	lines := bytes.Split(data, []byte("\n"))
+	for i := len(lines) - 1; i >= 0; i-- {
+		if line := bytes.TrimSpace(lines[i]); len(line) > 0 {
+			return line
+		}
 	}
 	return nil
 }

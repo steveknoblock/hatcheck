@@ -1,217 +1,241 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Hatcheck — Admin</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="http://fonts.googleapis.com/css?family=Lato|Lora|Inconsolata" rel="stylesheet">
-<style>
-    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Hatcheck — Admin</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="http://fonts.googleapis.com/css?family=Lato|Lora|Inconsolata" rel="stylesheet">
+    <style>
+        *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
-    :root {
-        --bg:          #eeeeee;
-        --surface:     #e4e4e4;
-        --surface2:    #d8d8d8;
-        --border:      #cccccc;
-        --accent:      #3377aa;
-        --accent-dim:  #255580;
-        --text:        #000000;
-        --text-dim:    #666666;
-        --text-muted:  #999999;
-        --danger:      #cc3333;
-        --danger-dim:  #a32828;
-        --collection:  #2277bb;
-        --relation:    #996622;
-        --mono:        'Inconsolata', monospace;
-        --sans:        'Lato', sans-serif;
-        --serif:       'Lora', serif;
-    }
+        :root {
+            --bg:          #eeeeee;
+            --surface:     #e4e4e4;
+            --surface2:    #d8d8d8;
+            --border:      #cccccc;
+            --accent:      #3377aa;
+            --accent-dim:  #255580;
+            --text:        #000000;
+            --text-dim:    #666666;
+            --text-muted:  #999999;
+            --danger:      #cc3333;
+            --danger-dim:  #a32828;
+            --collection:  #2277bb;
+            --relation:    #996622;
+            --mono:        'Inconsolata', monospace;
+            --sans:        'Lato', sans-serif;
+            --serif:       'Lora', serif;
+        }
 
-    html, body { min-height: 100%; background: var(--bg); color: var(--text); font-family: var(--sans); }
-    body { display: flex; flex-direction: column; }
+        html, body { min-height: 100%; background: var(--bg); color: var(--text); font-family: var(--sans); }
+        body { display: flex; flex-direction: column; }
 
-    /* ── Header ── */
-    header {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        padding: 14px 24px;
-        background: var(--surface);
-        border-bottom: 1px solid var(--border);
-    }
-    header h1 {
-        font-family: var(--serif);
-        font-size: 20px;
-        font-weight: 700;
-        letter-spacing: -0.3px;
-    }
-    header h1 span { color: var(--accent); }
-    .header-right { display: flex; align-items: center; gap: 14px; }
-    .header-link {
-        font-size: 11px;
-        font-weight: 700;
-        letter-spacing: 0.06em;
-        text-transform: uppercase;
-        color: var(--text-dim);
-        text-decoration: none;
-        border-bottom: 1px solid transparent;
-        transition: all 0.15s;
-    }
-    .header-link:hover { color: var(--accent); border-bottom-color: var(--accent); }
+        /* ── Header ── */
+        header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 14px 24px;
+            background: var(--surface);
+            border-bottom: 1px solid var(--border);
+        }
+        header h1 {
+            font-family: var(--serif);
+            font-size: 20px;
+            font-weight: 700;
+            letter-spacing: -0.3px;
+        }
+        header h1 span { color: var(--accent); }
+        .header-right { display: flex; align-items: center; gap: 14px; }
+        .header-link {
+            font-size: 11px;
+            font-weight: 700;
+            letter-spacing: 0.06em;
+            text-transform: uppercase;
+            color: var(--text-dim);
+            text-decoration: none;
+            border-bottom: 1px solid transparent;
+            transition: all 0.15s;
+        }
+        .header-link:hover { color: var(--accent); border-bottom-color: var(--accent); }
 
-    /* ── Login overlay (shared convention with ui/index.html) ── */
-    .login-overlay {
-        position: fixed; inset: 0; background: var(--bg);
-        display: flex; align-items: center; justify-content: center; z-index: 1000;
-    }
-    .login-overlay.hidden { display: none; }
-    .login-box {
-        background: var(--surface); border: 1px solid var(--border);
-        padding: 40px 36px; width: 340px;
-        display: flex; flex-direction: column; gap: 20px;
-    }
-    .login-title { font-family: var(--sans); font-size: 22px; font-weight: 800; color: var(--accent); letter-spacing: -0.5px; }
-    .login-sub { font-size: 11px; color: var(--text-dim); line-height: 1.7; margin-top: -10px; }
-    .login-input, .field-input, .field-select {
-        background: var(--bg); border: 1px solid var(--border); color: var(--text);
-        font-family: var(--sans); font-size: 13px; padding: 8px 10px; outline: none;
-        width: 100%; transition: border-color 0.15s;
-    }
-    .login-input:focus, .field-input:focus, .field-select:focus { border-color: var(--accent); }
-    .login-msg { font-size: 12px; color: var(--text-dim); min-height: 16px; text-align: center; }
-    .login-msg.success { color: var(--accent); }
-    .login-msg.error   { color: var(--danger); }
+        /* ── Login overlay (shared convention with ui/index.html) ── */
+        .login-overlay {
+            position: fixed; inset: 0; background: var(--bg);
+            display: flex; align-items: center; justify-content: center; z-index: 1000;
+        }
+        .login-overlay.hidden { display: none; }
+        .login-box {
+            background: var(--surface); border: 1px solid var(--border);
+            padding: 40px 36px; width: 340px;
+            display: flex; flex-direction: column; gap: 20px;
+        }
+        .login-title { font-family: var(--sans); font-size: 22px; font-weight: 800; color: var(--accent); letter-spacing: -0.5px; }
+        .login-sub { font-size: 11px; color: var(--text-dim); line-height: 1.7; margin-top: -10px; }
+        .login-input, .field-input, .field-select {
+            background: var(--bg); border: 1px solid var(--border); color: var(--text);
+            font-family: var(--sans); font-size: 13px; padding: 8px 10px; outline: none;
+            width: 100%; transition: border-color 0.15s;
+        }
+        .login-input:focus, .field-input:focus, .field-select:focus { border-color: var(--accent); }
+        .login-msg { font-size: 12px; color: var(--text-dim); min-height: 16px; text-align: center; }
+        .login-msg.success { color: var(--accent); }
+        .login-msg.error   { color: var(--danger); }
 
-    .btn {
-        padding: 8px 16px; font-family: var(--sans); font-size: 12px; font-weight: 700;
-        letter-spacing: 0.04em; border: 1px solid var(--border); background: var(--bg);
-        color: var(--text); cursor: pointer; transition: all 0.15s;
-    }
-    .btn:hover { border-color: var(--accent); color: var(--accent); }
-    .btn:disabled { opacity: 0.4; cursor: not-allowed; }
-    .btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-    .btn-primary:hover { background: var(--accent-dim); border-color: var(--accent-dim); color: #fff; }
-    .btn-danger { border-color: var(--danger); color: var(--danger); background: var(--bg); }
-    .btn-danger:hover { background: var(--danger); color: #fff; }
-    .btn-logout {
-        padding: 4px 10px; background: transparent; border: 1px solid var(--border);
-        color: var(--text-dim); font-family: var(--sans); font-size: 10px; font-weight: 700;
-        letter-spacing: 0.08em; text-transform: uppercase; cursor: pointer; transition: all 0.15s;
-    }
-    .btn-logout:hover { border-color: var(--danger); color: var(--danger); }
+        .btn {
+            padding: 8px 16px; font-family: var(--sans); font-size: 12px; font-weight: 700;
+            letter-spacing: 0.04em; border: 1px solid var(--border); background: var(--bg);
+            color: var(--text); cursor: pointer; transition: all 0.15s;
+        }
+        .btn:hover { border-color: var(--accent); color: var(--accent); }
+        .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+        .btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+        .btn-primary:hover { background: var(--accent-dim); border-color: var(--accent-dim); color: #fff; }
+        .btn-danger { border-color: var(--danger); color: var(--danger); background: var(--bg); }
+        .btn-danger:hover { background: var(--danger); color: #fff; }
+        .btn-logout {
+            padding: 4px 10px; background: transparent; border: 1px solid var(--border);
+            color: var(--text-dim); font-family: var(--sans); font-size: 10px; font-weight: 700;
+            letter-spacing: 0.08em; text-transform: uppercase; cursor: pointer; transition: all 0.15s;
+        }
+        .btn-logout:hover { border-color: var(--danger); color: var(--danger); }
 
-    /* ── Layout ── */
-    .wrap { flex: 1; max-width: 1100px; width: 100%; margin: 0 auto; padding: 28px 24px 60px; }
+        /* ── Layout ── */
+        .wrap { flex: 1; max-width: 1100px; width: 100%; margin: 0 auto; padding: 28px 24px 60px; }
 
-    .credential-banner {
-        border: 1px solid var(--accent); background: var(--surface);
-        padding: 16px 20px; margin-bottom: 24px; display: flex; flex-direction: column; gap: 12px;
-    }
-    .credential-banner.ok { border-color: var(--border); }
-    .credential-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
-    .credential-row label { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-dim); }
-    .credential-row select { width: auto; }
-    .credential-row textarea {
-        flex: 1; min-width: 240px; background: var(--bg); border: 1px solid var(--border);
-        color: var(--text); font-family: var(--mono); font-size: 12px; padding: 8px 10px;
-        resize: vertical; min-height: 38px;
-    }
-    .credential-status { font-size: 11px; color: var(--text-dim); }
-    .credential-status.ok   { color: var(--accent); }
-    .credential-status.fail { color: var(--danger); }
+        .credential-banner {
+            border: 1px solid var(--accent); background: var(--surface);
+            padding: 16px 20px; margin-bottom: 24px; display: flex; flex-direction: column; gap: 12px;
+        }
+        .credential-banner.ok { border-color: var(--border); }
+        .credential-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+        .credential-row label { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-dim); }
+        .credential-row select { width: auto; }
+        .credential-row textarea {
+            flex: 1; min-width: 240px; background: var(--bg); border: 1px solid var(--border);
+            color: var(--text); font-family: var(--mono); font-size: 12px; padding: 8px 10px;
+            resize: vertical; min-height: 38px;
+        }
+        .credential-status { font-size: 11px; color: var(--text-dim); }
+        .credential-status.ok   { color: var(--accent); }
+        .credential-status.fail { color: var(--danger); }
 
-    /* ── Tabs ── */
-    .tabs { display: flex; gap: 2px; margin-bottom: 20px; border-bottom: 1px solid var(--border); }
-    .tab {
-        padding: 10px 18px; font-size: 12px; font-weight: 700; letter-spacing: 0.04em;
-        text-transform: uppercase; color: var(--text-dim); cursor: pointer;
-        border-bottom: 2px solid transparent; margin-bottom: -1px; transition: all 0.15s;
-    }
-    .tab:hover { color: var(--text); }
-    .tab.active { color: var(--accent); border-bottom-color: var(--accent); }
-    .panel { display: none; }
-    .panel.active { display: block; }
+        /* ── Tabs ── */
+        .tabs { display: flex; gap: 2px; margin-bottom: 20px; border-bottom: 1px solid var(--border); }
+        .tab {
+            padding: 10px 18px; font-size: 12px; font-weight: 700; letter-spacing: 0.04em;
+            text-transform: uppercase; color: var(--text-dim); cursor: pointer;
+            border-bottom: 2px solid transparent; margin-bottom: -1px; transition: all 0.15s;
+        }
+        .tab:hover { color: var(--text); }
+        .tab.active { color: var(--accent); border-bottom-color: var(--accent); }
+        .panel { display: none; }
+        .panel.active { display: block; }
 
-    /* ── Section chrome ── */
-    .section-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; gap: 12px; flex-wrap: wrap; }
-    .section-title { font-family: var(--serif); font-size: 17px; font-weight: 700; }
-    .section-sub { font-size: 12px; color: var(--text-dim); margin-top: 2px; }
-    .filter-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-    .filter-row .field-input { width: 220px; }
+        /* ── Section chrome ── */
+        .section-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; gap: 12px; flex-wrap: wrap; }
+        .section-title { font-family: var(--serif); font-size: 17px; font-weight: 700; }
+        .section-sub { font-size: 12px; color: var(--text-dim); margin-top: 2px; }
+        .filter-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+        .filter-row .field-input { width: 220px; }
 
-    /* ── Tables ── */
-    table { width: 100%; border-collapse: collapse; background: var(--surface); border: 1px solid var(--border); }
-    thead th {
-        text-align: left; font-size: 10px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase;
-        color: var(--text-dim); padding: 10px 12px; border-bottom: 1px solid var(--border); background: var(--surface2);
-    }
-    tbody td { padding: 10px 12px; border-bottom: 1px solid var(--border); font-size: 13px; vertical-align: top; }
-    tbody tr:last-child td { border-bottom: none; }
-    tbody tr:hover { background: var(--surface2); }
-    tbody tr.revoked { opacity: 0.55; }
-    .mono { font-family: var(--mono); font-size: 12px; }
-    .clickable { cursor: pointer; }
-    .clickable:hover { color: var(--accent); }
+        /* ── Tables ── */
+        table { width: 100%; border-collapse: collapse; background: var(--surface); border: 1px solid var(--border); }
+        thead th {
+            text-align: left; font-size: 10px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase;
+            color: var(--text-dim); padding: 10px 12px; border-bottom: 1px solid var(--border); background: var(--surface2);
+        }
+        tbody td { padding: 10px 12px; border-bottom: 1px solid var(--border); font-size: 13px; vertical-align: top; }
+        tbody tr:last-child td { border-bottom: none; }
+        tbody tr:hover { background: var(--surface2); }
+        tbody tr.revoked { opacity: 0.55; }
+        .mono { font-family: var(--mono); font-size: 12px; }
+        .clickable { cursor: pointer; }
+        .clickable:hover { color: var(--accent); }
 
-    .perm-badge {
-        display: inline-block; padding: 2px 8px; font-size: 10px; font-weight: 800;
-        letter-spacing: 0.06em; text-transform: uppercase; color: #fff; border-radius: 2px;
-    }
-    .perm-read  { background: var(--accent); }
-    .perm-write { background: var(--collection); }
-    .perm-admin { background: var(--relation); }
+        .perm-badge {
+            display: inline-block; padding: 2px 8px; font-size: 10px; font-weight: 800;
+            letter-spacing: 0.06em; text-transform: uppercase; color: #fff; border-radius: 2px;
+        }
+        .perm-read  { background: var(--accent); }
+        .perm-write { background: var(--collection); }
+        .perm-admin { background: var(--relation); }
 
-    .status-pill {
-        display: inline-block; padding: 2px 8px; font-size: 10px; font-weight: 800;
-        letter-spacing: 0.06em; text-transform: uppercase; border: 1px solid var(--border); color: var(--text-dim);
-    }
-    .status-pill.revoked { border-color: var(--danger); color: var(--danger); }
-    .status-pill.expired { border-color: var(--text-muted); color: var(--text-muted); }
-    .status-pill.active  { border-color: var(--accent); color: var(--accent); }
+        .status-pill {
+            display: inline-block; padding: 2px 8px; font-size: 10px; font-weight: 800;
+            letter-spacing: 0.06em; text-transform: uppercase; border: 1px solid var(--border); color: var(--text-dim);
+        }
+        .status-pill.revoked { border-color: var(--danger); color: var(--danger); }
+        .status-pill.expired { border-color: var(--text-muted); color: var(--text-muted); }
+        .status-pill.active  { border-color: var(--accent); color: var(--accent); }
 
-    .empty-state { padding: 40px 20px; text-align: center; color: var(--text-muted); font-size: 13px; }
+        /* Role badge — outlined rather than filled like .perm-badge, so a role
+        tag reads visually distinct from a permission tag at a glance. */
+        .role {
+            display: inline-block; padding: 2px 8px; font-size: 10px; font-weight: 800;
+            letter-spacing: 0.06em; text-transform: uppercase; border-radius: 2px;
+            border: 1px solid var(--accent); color: var(--accent); background: transparent;
+        }
 
-    /* ── Config panel ── */
-    .stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 12px; margin-bottom: 24px; }
-    .stat-card { background: var(--surface); border: 1px solid var(--border); padding: 14px 16px; text-align: center; }
-    .stat-value { font-family: var(--serif); font-size: 26px; font-weight: 700; color: var(--accent); }
-    .stat-label { font-size: 10px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-dim); margin-top: 4px; }
-    .kv-table { width: 100%; border-collapse: collapse; background: var(--surface); border: 1px solid var(--border); margin-bottom: 20px; }
-    .kv-table td { padding: 9px 14px; border-bottom: 1px solid var(--border); font-size: 13px; }
-    .kv-table tr:last-child td { border-bottom: none; }
-    .kv-table td:first-child { font-weight: 700; color: var(--text-dim); width: 220px; }
-    .kv-table td:last-child { font-family: var(--mono); }
-    .config-subhead { font-size: 12px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-dim); margin: 20px 0 8px; }
-    .bootstrap-warn { border: 1px solid var(--relation); background: var(--surface); color: var(--relation); padding: 10px 14px; font-size: 12px; margin-bottom: 16px; }
+        .empty-state { padding: 40px 20px; text-align: center; color: var(--text-muted); font-size: 13px; }
 
-    /* ── Form ── */
-    .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; max-width: 640px; }
-    .form-grid .full { grid-column: 1 / -1; }
-    .field { display: flex; flex-direction: column; gap: 6px; }
-    .field label { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-dim); }
-    .field-hint { font-size: 11px; color: var(--text-muted); }
-    .form-actions { margin-top: 4px; display: flex; align-items: center; gap: 14px; }
-    .result-box {
-        margin-top: 18px; padding: 14px 16px; background: var(--surface); border: 1px solid var(--border);
-        font-family: var(--mono); font-size: 12px; white-space: pre-wrap; word-break: break-all; max-width: 640px;
-        display: none;
-    }
-    .result-box.show { display: block; }
-    .result-box.error { border-color: var(--danger); color: var(--danger); }
+    /* Card — visually separates a distinct workflow (e.g. defining a role)
+       from other content in the same tab (e.g. a listing above it). */
+    .card { border: 1px solid var(--border); background: var(--surface); padding: 18px 20px; margin-top: 8px; }
+    .card-title { font-family: var(--serif); font-size: 15px; font-weight: 700; margin-bottom: 4px; }
+    .card-sub { font-size: 12px; color: var(--text-dim); margin-bottom: 14px; line-height: 1.5; }
 
-    /* ── Toast ── */
-    .toast {
-        position: fixed; bottom: 24px; right: 24px; background: var(--text); color: var(--bg);
-        padding: 12px 18px; min-width: 220px; max-width: 360px; transform: translateY(20px);
-        opacity: 0; pointer-events: none; transition: all 0.25s; z-index: 2000;
-    }
-    .toast.show { transform: translateY(0); opacity: 1; }
-    .toast-label { font-size: 10px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); margin-bottom: 4px; }
-    .toast.error .toast-label { color: #ff8888; }
-</style>
+        /* ── Assign tab (drag & drop) ── */
+        .dnd-columns { display: flex; gap: 20px; align-items: flex-start; }
+        .dnd-column { flex: 1; min-width: 0; }
+        .dnd-column-title { font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-dim); margin-bottom: 8px; }
+        .dnd-column .field-input { margin-bottom: 8px; }
+        .dnd-list { border: 1px solid var(--border); background: var(--surface); max-height: 320px; overflow-y: auto; }
+        .dnd-item {
+            padding: 9px 12px; font-size: 13px; border-bottom: 1px solid var(--border);
+            font-family: var(--mono); user-select: none;
+        }
+        .dnd-item:last-child { border-bottom: none; }
+        .dnd-item.principal-item { cursor: grab; }
+        .dnd-item.principal-item:hover { background: var(--surface2); }
+        .dnd-item.principal-item.dragging { opacity: 0.35; }
+        .dnd-item.role-item { font-family: var(--sans); font-weight: 700; cursor: default; transition: background 0.1s, border-color 0.1s; }
+        .dnd-item.role-item.drag-over { background: var(--surface2); border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+
+        /* ── Config panel ── */
+        .stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 12px; margin-bottom: 24px; }
+        .stat-card { background: var(--surface); border: 1px solid var(--border); padding: 14px 16px; text-align: center; }
+        .stat-value { font-family: var(--serif); font-size: 26px; font-weight: 700; color: var(--accent); }
+        .stat-label { font-size: 10px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-dim); margin-top: 4px; }
+        .kv-table { width: 100%; border-collapse: collapse; background: var(--surface); border: 1px solid var(--border); margin-bottom: 20px; }
+        .kv-table td { padding: 9px 14px; border-bottom: 1px solid var(--border); font-size: 13px; }
+        .kv-table tr:last-child td { border-bottom: none; }
+        .kv-table td:first-child { font-weight: 700; color: var(--text-dim); width: 220px; }
+        .kv-table td:last-child { font-family: var(--mono); }
+        .config-subhead { font-size: 12px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-dim); margin: 20px 0 8px; }
+        .bootstrap-warn { border: 1px solid var(--relation); background: var(--surface); color: var(--relation); padding: 10px 14px; font-size: 12px; margin-bottom: 16px; }
+
+        /* ── Form ── */
+        .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; max-width: 640px; }
+        .form-grid .full { grid-column: 1 / -1; }
+        .field { display: flex; flex-direction: column; gap: 6px; }
+        .field label { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-dim); }
+        .field-hint { font-size: 11px; color: var(--text-muted); }
+        .form-actions { margin-top: 4px; display: flex; align-items: center; gap: 14px; }
+        .result-box {
+            margin-top: 18px; padding: 14px 16px; background: var(--surface); border: 1px solid var(--border);
+            font-family: var(--mono); font-size: 12px; white-space: pre-wrap; word-break: break-all; max-width: 640px;
+            display: none;
+        }
+        .result-box.show { display: block; }
+        .result-box.error { border-color: var(--danger); color: var(--danger); }
+
+    </style>
+    <link rel="stylesheet" href="toast.css">
+    <script src="toast.js"></script>
 </head>
-<body>
+<body>  
 
 <!-- Login overlay — same sessionStorage keys as ui/index.html, so a session started there carries over here. -->
 <div class="login-overlay hidden" id="login-overlay">
@@ -258,6 +282,8 @@
         <div class="tab active" data-tab="principals" onclick="switchTab('principals')">Principals</div>
         <div class="tab" data-tab="capabilities" onclick="switchTab('capabilities')">Capabilities</div>
         <div class="tab" data-tab="issue" onclick="switchTab('issue')">Issue capability</div>
+        <div class="tab" data-tab="roles" onclick="switchTab('roles')">Roles</div>
+        <div class="tab" data-tab="assign" onclick="switchTab('assign')">Assign</div>
         <div class="tab" data-tab="config" onclick="switchTab('config')">Config</div>
     </div>
 
@@ -296,11 +322,11 @@
             <thead>
                 <tr>
                     <th>ID</th><th>Hash</th><th>Perm</th><th>Principal</th>
-                    <th>Email</th><th>Expires</th><th>Status</th><th style="width:90px"></th>
+                    <th>Email</th><th>Role</th><th>Expires</th><th>Status</th><th style="width:90px"></th>
                 </tr>
             </thead>
             <tbody id="capabilities-body">
-                <tr><td colspan="8" class="empty-state">Not loaded yet.</td></tr>
+                <tr><td colspan="9" class="empty-state">Not loaded yet.</td></tr>
             </tbody>
         </table>
     </div>
@@ -344,6 +370,103 @@
             <button class="btn btn-primary" onclick="issueCapability()" id="issue-btn">Issue capability</button>
         </div>
         <div class="result-box" id="issue-result"></div>
+    </div>
+
+    <!-- ── Roles ── -->
+    <div class="panel" id="panel-roles">
+        <div class="section-head">
+            <div>
+                <div class="section-title">Roles</div>
+                <div class="section-sub">A role is two things: a <strong>definition</strong> (the set of capability grants it carries) and a <strong>membership</strong> (which principals hold it). Browse existing roles and assignments below, or define a new role's grants further down. Use the <strong>Assign</strong> tab to drag a principal onto a role.</div>
+            </div>
+            <button class="btn" onclick="loadRoles()">Refresh</button>
+        </div>
+
+        <!-- Listing -->
+        <div class="section-head" style="margin-top:8px">
+            <div class="filter-row">
+                <input class="field-input" id="role-filter-principal" placeholder="Filter by principal…"
+                       onkeydown="if(event.key==='Enter') loadRoles()">
+                <input class="field-input" id="role-filter-role" placeholder="Filter by role…"
+                       onkeydown="if(event.key==='Enter') loadRoles()">
+                <button class="btn" onclick="loadRoles()">Filter</button>
+                <button class="btn" onclick="clearRoleFilter()">Show all</button>
+            </div>
+        </div>
+        <table style="margin-bottom:28px">
+            <thead>
+                <tr><th>Principal / Role</th><th>Members / Roles held</th><th style="width:90px"></th></tr>
+            </thead>
+            <tbody id="roles-body">
+                <tr><td colspan="3" class="empty-state">Not loaded yet.</td></tr>
+            </tbody>
+        </table>
+
+        <!-- Role definition (grants) — separated in its own card since
+             it's a distinct workflow (defining what a role means) from
+             the listing above (browsing who holds what). -->
+        <div class="card">
+            <div class="card-title">Define a role</div>
+            <div class="card-sub">Grants are the capability templates a role carries. Adding one here immediately issues that capability to every principal currently holding the role below; removing one revokes it from all of them.</div>
+        <div class="form-grid" style="margin-bottom:14px">
+            <div class="field">
+                <label>Role</label>
+                <input class="field-input" id="role-name" placeholder="e.g. editor, viewer, admin" onkeydown="if(event.key==='Enter') loadRoleGrants()">
+            </div>
+            <div class="field">
+                <label>Hash</label>
+                <input class="field-input mono" id="grant-hash" placeholder="Object hash, or * for wildcard">
+            </div>
+            <div class="field">
+                <label>Permission</label>
+                <select class="field-select" id="grant-perm">
+                    <option value="read">read</option>
+                    <option value="write">write</option>
+                </select>
+            </div>
+            <div class="field full">
+                <label>Reason <span class="field-hint">(optional, stored in audit log)</span></label>
+                <input class="field-input" id="grant-reason" placeholder="e.g. editors need write access to shared docs">
+            </div>
+        </div>
+        <div class="form-actions" style="margin-bottom:16px">
+            <button class="btn" onclick="loadRoleGrants()">View grants</button>
+            <button class="btn btn-primary" onclick="addRoleGrant()">Add grant</button>
+        </div>
+            <table>
+                <thead><tr><th>Hash</th><th>Perm</th><th style="width:90px"></th></tr></thead>
+                <tbody id="role-grants-body">
+                    <tr><td colspan="3" class="empty-state">Type a role above and click "View grants".</td></tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- ── Assign (drag & drop) ── -->
+    <div class="panel" id="panel-assign">
+        <div class="section-head">
+            <div>
+                <div class="section-title">Assign</div>
+                <div class="section-sub">Find a principal on the left, drag it onto a role on the right to assign — issues one capability per grant currently defined on that role. A role only shows up here once it's been given at least one grant in the Roles tab.</div>
+            </div>
+            <button class="btn" onclick="loadDndAssign()">Refresh</button>
+        </div>
+        <div class="dnd-columns">
+            <div class="dnd-column">
+                <div class="dnd-column-title">Principals</div>
+                <input class="field-input" id="dnd-principal-filter" placeholder="Filter principals…" oninput="renderDndPrincipals()">
+                <div class="dnd-list" id="dnd-principals-list">
+                    <div class="empty-state">Not loaded yet.</div>
+                </div>
+            </div>
+            <div class="dnd-column">
+                <div class="dnd-column-title">Roles — drop a principal here to assign</div>
+                <input class="field-input" id="dnd-role-filter" placeholder="Filter roles…" oninput="renderDndRoles()">
+                <div class="dnd-list" id="dnd-roles-list">
+                    <div class="empty-state">Not loaded yet.</div>
+                </div>
+            </div>
+        </div>
     </div>
 
     <!-- ── Config ── -->
@@ -497,10 +620,12 @@ async function verifyCredential() {
             // whichever tab is currently visible.
             principalsLoaded = false;
             capabilitiesLoaded = false;
+            rolesLoaded = false;
             configLoaded = false;
             const activePanel = document.querySelector('.panel.active');
             if (activePanel && activePanel.id === 'panel-principals') loadPrincipals();
             if (activePanel && activePanel.id === 'panel-capabilities') loadCapabilities();
+            if (activePanel && activePanel.id === 'panel-roles') loadRoles();
             if (activePanel && activePanel.id === 'panel-config') loadConfig();
             return true;
         }
@@ -522,6 +647,8 @@ function switchTab(name) {
     document.querySelectorAll('.panel').forEach(p => p.classList.toggle('active', p.id === `panel-${name}`));
     if (name === 'principals' && !principalsLoaded) loadPrincipals();
     if (name === 'capabilities' && !capabilitiesLoaded) loadCapabilities();
+    if (name === 'roles' && !rolesLoaded) loadRoles();
+    if (name === 'assign') loadDndAssign();
     if (name === 'config' && !configLoaded) loadConfig();
 }
 
@@ -568,7 +695,7 @@ function clearCapFilter() {
 async function loadCapabilities() {
     const principal = document.getElementById('cap-filter-principal').value.trim();
     const body = document.getElementById('capabilities-body');
-    body.innerHTML = '<tr><td colspan="8" class="empty-state">Loading…</td></tr>';
+    body.innerHTML = '<tr><td colspan="9" class="empty-state">Loading…</td></tr>';
     try {
         const url = principal
             ? `${API}/capabilities?principal=${encodeURIComponent(principal)}`
@@ -578,12 +705,12 @@ async function loadCapabilities() {
         const caps = await res.json();
         capabilitiesLoaded = true;
         if (!caps.length) {
-            body.innerHTML = '<tr><td colspan="8" class="empty-state">No capabilities found.</td></tr>';
+            body.innerHTML = '<tr><td colspan="9" class="empty-state">No capabilities found.</td></tr>';
             return;
         }
         body.innerHTML = caps.map(renderCapabilityRow).join('');
     } catch (err) {
-        body.innerHTML = `<tr><td colspan="8" class="empty-state">Failed to load: ${escHtml(err.message)}</td></tr>`;
+        body.innerHTML = `<tr><td colspan="9" class="empty-state">Failed to load: ${escHtml(err.message)}</td></tr>`;
     }
 }
 
@@ -597,6 +724,9 @@ function renderCapabilityRow(cap) {
     const rowClass = cap.revoked ? 'revoked' : '';
     const idShort = cap.id ? cap.id.slice(0, 12) + '…' : '';
     const hashDisplay = cap.hash === '*' ? '<em>* (wildcard)</em>' : (cap.hash || '').slice(0, 16) + ((cap.hash || '').length > 16 ? '…' : '');
+    const roleDisplay = cap.role
+        ? `<span class="role clickable" onclick="viewRoleFromCapability('${escAttr(cap.role)}')">${escHtml(cap.role)}</span>`
+        : '<span class="field-hint">—</span>';
 
     return `
         <tr class="${rowClass}">
@@ -605,11 +735,23 @@ function renderCapabilityRow(cap) {
             <td><span class="perm-badge perm-${escAttr(cap.perm)}">${escHtml(cap.perm)}</span></td>
             <td class="mono clickable" onclick="viewPrincipalCapabilities('${escAttr(cap.principal || '')}')">${escHtml(cap.principal || '(bearer)')}</td>
             <td>${escHtml(cap.email || '—')}</td>
+            <td>${roleDisplay}</td>
             <td>${escHtml(formatExpiry(cap.expires))}</td>
             <td>${statusHtml}</td>
             <td>${cap.revoked ? '' : `<button class="btn btn-danger" onclick="revokeCapability('${escAttr(cap.id)}')">Revoke</button>`}</td>
         </tr>
     `;
+}
+
+// Jump from a capability's Role badge to that role's definition/membership
+// in the Roles tab — mirrors viewPrincipalCapabilities' cross-tab pattern.
+function viewRoleFromCapability(role) {
+    switchTab('roles');
+    document.getElementById('role-name').value = role;
+    document.getElementById('role-filter-role').value = role;
+    document.getElementById('role-filter-principal').value = '';
+    loadRoles();
+    loadRoleGrants();
 }
 
 function formatExpiry(iso) {
@@ -680,6 +822,296 @@ async function issueCapability() {
     }
 }
 
+// ── Roles ──
+let rolesLoaded = false;
+
+function clearRoleFilter() {
+    document.getElementById('role-filter-principal').value = '';
+    document.getElementById('role-filter-role').value = '';
+    loadRoles();
+}
+
+async function loadRoles() {
+    const filterPrincipal = document.getElementById('role-filter-principal').value.trim();
+    const filterRole      = document.getElementById('role-filter-role').value.trim();
+    const body = document.getElementById('roles-body');
+    body.innerHTML = '<tr><td colspan="3" class="empty-state">Loading…</td></tr>';
+
+    try {
+        let rows = '';
+
+        if (filterPrincipal) {
+            // Show roles held by a specific principal.
+            const res = await adminFetch(`${API}/roles?principal=${encodeURIComponent(filterPrincipal)}`);
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            const roles = await res.json();
+            if (!roles.length) {
+                body.innerHTML = `<tr><td colspan="3" class="empty-state">${escHtml(filterPrincipal)} holds no roles.</td></tr>`;
+                rolesLoaded = true;
+                return;
+            }
+            rows = roles.map(role => `
+                <tr>
+                    <td class="mono">${escHtml(filterPrincipal)}</td>
+                    <td><span class="role">${escHtml(role)}</span></td>
+                    <td><button class="btn btn-danger" onclick="removeRoleFromPrincipal('${escAttr(filterPrincipal)}', '${escAttr(role)}')">Remove</button></td>
+                </tr>
+            `).join('');
+
+        } else if (filterRole) {
+            // Show principals holding a specific role.
+            const res = await adminFetch(`${API}/roles?role=${encodeURIComponent(filterRole)}`);
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            const principals = await res.json();
+            if (!principals.length) {
+                body.innerHTML = `<tr><td colspan="3" class="empty-state">No principals hold the role "${escHtml(filterRole)}".</td></tr>`;
+                rolesLoaded = true;
+                return;
+            }
+            rows = principals.map(p => `
+                <tr>
+                    <td class="mono clickable" onclick="viewPrincipalRoles('${escAttr(p)}')">${escHtml(p)}</td>
+                    <td><span class="role">${escHtml(filterRole)}</span></td>
+                    <td><button class="btn btn-danger" onclick="removeRoleFromPrincipal('${escAttr(p)}', '${escAttr(filterRole)}')">Remove</button></td>
+                </tr>
+            `).join('');
+
+        } else {
+            // Show all active roles with their member counts. No single
+            // principal to target here, so the Remove column is blank —
+            // drill into a specific role (or principal) first.
+            const res = await adminFetch(`${API}/roles`);
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            const roles = await res.json();
+            if (!roles.length) {
+                body.innerHTML = '<tr><td colspan="3" class="empty-state">No roles have been assigned yet.</td></tr>';
+                rolesLoaded = true;
+                return;
+            }
+            // Fetch member counts in parallel.
+            const counts = await Promise.all(roles.map(async role => {
+                try {
+                    const r = await adminFetch(`${API}/roles?role=${encodeURIComponent(role)}`);
+                    if (!r.ok) return 0;
+                    const members = await r.json();
+                    return members.length;
+                } catch { return 0; }
+            }));
+            rows = roles.map((role, i) => `
+                <tr>
+                    <td><span class="role">${escHtml(role)}</span></td>
+                    <td class="clickable" onclick="viewRoleMembers('${escAttr(role)}')">${counts[i]} member${counts[i] !== 1 ? 's' : ''} →</td>
+                    <td></td>
+                </tr>
+            `).join('');
+        }
+
+        body.innerHTML = rows;
+        rolesLoaded = true;
+    } catch (err) {
+        body.innerHTML = `<tr><td colspan="3" class="empty-state">Failed to load: ${escHtml(err.message)}</td></tr>`;
+    }
+}
+
+function viewPrincipalRoles(principal) {
+    document.getElementById('role-filter-principal').value = principal;
+    document.getElementById('role-filter-role').value = '';
+    loadRoles();
+}
+
+function viewRoleMembers(role) {
+    document.getElementById('role-filter-role').value = role;
+    document.getElementById('role-filter-principal').value = '';
+    document.getElementById('role-name').value = role;
+    loadRoles();
+    loadRoleGrants();
+}
+
+async function removeRoleFromPrincipal(principal, role) {
+    if (!confirm(`Remove role "${role}" from ${principal}? This revokes every capability issued under it.`)) return;
+    const params = new URLSearchParams({ principal, role, reason: 'removed via Roles browse table' });
+    try {
+        const res = await adminFetch(`${API}/role/revoke?${params.toString()}`, { method: 'POST' });
+        const text = await res.text();
+        if (!res.ok) throw new Error(text || `HTTP ${res.status}`);
+        showToast('Role removed', text.trim() + ' — click to view in Capabilities', false, () => viewPrincipalCapabilities(principal));
+        rolesLoaded = false;
+        loadRoles();
+    } catch (err) {
+        showToast('Remove failed', err.message, true);
+    }
+}
+
+// ── Role grants (a role's definition) ──
+
+async function loadRoleGrants() {
+    const role = document.getElementById('role-name').value.trim();
+    const body = document.getElementById('role-grants-body');
+    if (!role) {
+        body.innerHTML = '<tr><td colspan="3" class="empty-state">Type a role above and click "View grants".</td></tr>';
+        return;
+    }
+    body.innerHTML = '<tr><td colspan="3" class="empty-state">Loading…</td></tr>';
+    try {
+        const res = await adminFetch(`${API}/role/grants?role=${encodeURIComponent(role)}`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const grants = await res.json();
+        if (!grants.length) {
+            body.innerHTML = `<tr><td colspan="3" class="empty-state">Role "${escHtml(role)}" grants nothing yet — add a hash and permission above.</td></tr>`;
+            return;
+        }
+        body.innerHTML = grants.map(g => `
+            <tr>
+                <td class="mono">${g.hash === '*' ? '<em>* (wildcard)</em>' : escHtml(g.hash)}</td>
+                <td><span class="perm-badge perm-${escAttr(g.perm)}">${escHtml(g.perm)}</span></td>
+                <td><button class="btn btn-danger" onclick="removeRoleGrant('${escAttr(g.hash)}', '${escAttr(g.perm)}')">Remove</button></td>
+            </tr>
+        `).join('');
+    } catch (err) {
+        body.innerHTML = `<tr><td colspan="3" class="empty-state">Failed to load: ${escHtml(err.message)}</td></tr>`;
+    }
+}
+
+async function addRoleGrant() {
+    const role   = document.getElementById('role-name').value.trim();
+    const hash   = document.getElementById('grant-hash').value.trim();
+    const perm   = document.getElementById('grant-perm').value;
+    const reason = document.getElementById('grant-reason').value.trim();
+    if (!role || !hash) {
+        showToast('Missing fields', 'Role and hash are required.', true);
+        return;
+    }
+    const params = new URLSearchParams({ role, hash, perm });
+    if (reason) params.set('reason', reason);
+    try {
+        const res = await adminFetch(`${API}/role/grant?${params.toString()}`, { method: 'POST' });
+        const text = await res.text();
+        if (!res.ok) throw new Error(text || `HTTP ${res.status}`);
+        showToast('Grant added', text.trim());
+        loadRoleGrants();
+        loadDndAssign(); // the role may be brand new and need to appear in the Assign list
+    } catch (err) {
+        showToast('Add grant failed', err.message, true);
+    }
+}
+
+async function removeRoleGrant(hash, perm) {
+    const role = document.getElementById('role-name').value.trim();
+    if (!role) return;
+    if (!confirm(`Remove grant ${hash}/${perm} from role "${role}"? This revokes it from every current member.`)) return;
+    const reason = document.getElementById('grant-reason').value.trim();
+    const params = new URLSearchParams({ role, hash, perm });
+    if (reason) params.set('reason', reason);
+    try {
+        const res = await adminFetch(`${API}/role/grant/revoke?${params.toString()}`, { method: 'POST' });
+        const text = await res.text();
+        if (!res.ok) throw new Error(text || `HTTP ${res.status}`);
+        showToast('Grant removed', text.trim());
+        loadRoleGrants();
+        loadDndAssign(); // a role can disappear from the Assign list if that was its last grant
+    } catch (err) {
+        showToast('Remove grant failed', err.message, true);
+    }
+}
+
+// ── Assign (drag & drop) ──
+// Two independently-filterable lists — principals (from /principals, the
+// same capability-log-derived directory the Principals tab uses) and roles
+// (from /roles, which now includes roles that only have a grant defined and
+// no members yet — see the Roles() fix). Dragging a principal onto a role
+// calls the same /role/assign endpoint the manual form in the Roles tab
+// uses; this is a second front end onto identical backend behavior, not a
+// separate code path.
+let dndPrincipals = [];
+let dndRoles = [];
+
+async function loadDndAssign() {
+    const principalsList = document.getElementById('dnd-principals-list');
+    const rolesList = document.getElementById('dnd-roles-list');
+    principalsList.innerHTML = '<div class="empty-state">Loading…</div>';
+    rolesList.innerHTML = '<div class="empty-state">Loading…</div>';
+    try {
+        const [pRes, rRes] = await Promise.all([
+            adminFetch(`${API}/principals`),
+            adminFetch(`${API}/roles`),
+        ]);
+        if (!pRes.ok) throw new Error(`principals: HTTP ${pRes.status}`);
+        if (!rRes.ok) throw new Error(`roles: HTTP ${rRes.status}`);
+        dndPrincipals = await pRes.json();
+        dndRoles = await rRes.json();
+    } catch (err) {
+        principalsList.innerHTML = `<div class="empty-state">Failed to load: ${escHtml(err.message)}</div>`;
+        rolesList.innerHTML = '<div class="empty-state">—</div>';
+        return;
+    }
+    renderDndPrincipals();
+    renderDndRoles();
+}
+
+function renderDndPrincipals() {
+    const filter = document.getElementById('dnd-principal-filter').value.trim().toLowerCase();
+    const list = document.getElementById('dnd-principals-list');
+    const filtered = filter ? dndPrincipals.filter(p => p.toLowerCase().includes(filter)) : dndPrincipals;
+
+    if (!dndPrincipals.length) {
+        list.innerHTML = '<div class="empty-state">No principals yet — no bound capabilities have been issued.</div>';
+        return;
+    }
+    if (!filtered.length) {
+        list.innerHTML = '<div class="empty-state">No principals match.</div>';
+        return;
+    }
+    list.innerHTML = filtered.map(p => `
+        <div class="dnd-item principal-item" draggable="true"
+             ondragstart="event.dataTransfer.setData('text/plain', '${escAttr(p)}'); this.classList.add('dragging')"
+             ondragend="this.classList.remove('dragging')">
+            ${escHtml(p)}
+        </div>
+    `).join('');
+}
+
+function renderDndRoles() {
+    const filter = document.getElementById('dnd-role-filter').value.trim().toLowerCase();
+    const list = document.getElementById('dnd-roles-list');
+    const filtered = filter ? dndRoles.filter(r => r.toLowerCase().includes(filter)) : dndRoles;
+
+    if (!dndRoles.length) {
+        list.innerHTML = '<div class="empty-state">No roles defined yet — add a grant to a role in the Roles tab first.</div>';
+        return;
+    }
+    if (!filtered.length) {
+        list.innerHTML = '<div class="empty-state">No roles match.</div>';
+        return;
+    }
+    list.innerHTML = filtered.map(r => `
+        <div class="dnd-item role-item"
+             ondragover="event.preventDefault(); this.classList.add('drag-over')"
+             ondragleave="this.classList.remove('drag-over')"
+             ondrop="handleRoleDrop(event, '${escAttr(r)}')">
+            ${escHtml(r)}
+        </div>
+    `).join('');
+}
+
+async function handleRoleDrop(event, role) {
+    event.preventDefault();
+    event.currentTarget.classList.remove('drag-over');
+    const principal = event.dataTransfer.getData('text/plain');
+    if (!principal || !role) return;
+    if (!confirm(`Assign role "${role}" to ${principal}?`)) return;
+
+    const params = new URLSearchParams({ principal, role, reason: 'assigned via drag-and-drop' });
+    try {
+        const res = await adminFetch(`${API}/role/assign?${params.toString()}`, { method: 'POST' });
+        const text = await res.text();
+        if (!res.ok) throw new Error(text || `HTTP ${res.status}`);
+        showToast('Role assigned', text.trim() + ' — click to view in Capabilities', false, () => viewPrincipalCapabilities(principal));
+        rolesLoaded = false; // Roles tab's browse table should reflect this next time it's opened
+    } catch (err) {
+        showToast('Assign failed', err.message, true);
+    }
+}
+
 // ── Config ──
 let configLoaded = false;
 
@@ -746,16 +1178,6 @@ function renderConfig(cfg) {
             ${rateRow('Admin', rates.admin)}
         </table>
     `;
-}
-
-// ── Helpers ──
-function showToast(label, msg, isError = false) {
-    const toast = document.getElementById('toast');
-    document.getElementById('toast-label').textContent = label;
-    document.getElementById('toast-msg').textContent = msg;
-    toast.classList.toggle('error', isError);
-    toast.classList.add('show');
-    setTimeout(() => toast.classList.remove('show'), 3000);
 }
 
 function escHtml(str) {

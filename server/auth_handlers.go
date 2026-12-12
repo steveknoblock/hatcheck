@@ -8,8 +8,8 @@ import (
 	"net/url"
 	"time"
 
-	"github.com/steveknoblock/hatcheck-go/internal/auth"
-	"github.com/steveknoblock/hatcheck-go/internal/metadata"
+	"github.com/steveknoblock/hatcheck/internal/auth"
+	"github.com/steveknoblock/hatcheck/internal/metadata"
 )
 
 // loginHandler accepts a POST with an email address and sends a magic link.
@@ -82,9 +82,10 @@ func authenticateHandler(w http.ResponseWriter, req *http.Request, authClient *a
 		log.Printf("warning: failed to marshal read capability for %s: %v", identity.UserID, err)
 	}
 
-	// Redirect to the UI with the session JWT, user identity, and read
+	// Redirect to the UI with the session JWT, user identity and read
 	// capability as query parameters. handleMagicLinkCallback reads these,
-	// stores them in sessionStorage, and cleans the URL.
+	// stores them in sessionStorage, and cleans the URL. Which namespace a
+	// client starts in is the client's decision, not the server's.
 	redirectURL := fmt.Sprintf("/ui/?session_jwt=%s&user_id=%s",
 		url.QueryEscape(sessionJWT),
 		url.QueryEscape(identity.UserID),

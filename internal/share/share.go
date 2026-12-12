@@ -2,6 +2,7 @@ package share
 
 import (
 	"archive/tar"
+	"bytes"
 	"compress/gzip"
 	"encoding/json"
 	"fmt"
@@ -10,30 +11,47 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/steveknoblock/hatcheck/internal/metadata"
 )
 
 // Manifest records provenance information for an export.
 type Manifest struct {
-	Source   string    `json:"source"`
-	Exported time.Time `json:"exported"`
-	Version  string    `json:"version"`
-	Objects  int       `json:"objects"`
-	Name     string    `json:"name,omitempty"` // set for partial exports
+	Source    string    `json:"source"`
+	Exported  time.Time `json:"exported"`
+	Version   string    `json:"version"`
+	Objects   int       `json:"objects"`
+	Name      string    `json:"name,omitempty"`      // set for single-name partial exports
+	Namespace string    `json:"namespace,omitempty"` // set for namespace-scoped partial exports
 }
 
 const manifestVersion = "1"
 
 // Export bundles the CAS objects and metadata log into a tar.gz archive.
-// If name is non-empty only the objects reachable from that name are exported.
+// Exactly one of name or namespace may be set (or neither, for a full export):
+//   - name and namespace both empty: full export of every object and the
+//     entire log.
+//   - name set: partial export of everything reachable from that single
+//     name.
+//   - namespace set: partial export of everything reachable from every
+//     name currently defined within that namespace, unioned together.
+//
 // The output file is named <source>.tar.gz unless outPath is specified.
-func Export(objPath, metaPath, source, name, outPath string) error {
+func Export(objPath, metaPath, source, name, namespace, outPath string) error {
+	if name != "" && namespace != "" {
+		return fmt.Errorf("name and namespace are mutually exclusive")
+	}
+
 	if outPath == "" {
 		outPath = source + ".tar.gz"
 	}
 
-	// Determine which hashes to export.
+	// Determine which hashes to export, and which name labels the partial
+	// export covers (used later to filter the log).
 	var hashes map[string]bool
-	if name != "" {
+	var names []string
+	switch {
+	case name != "":
 		var err error
 		hashes, err = reachableHashes(name, objPath, metaPath)
 		if err != nil {
@@ -41,6 +59,14 @@ func Export(objPath, metaPath, source, name, outPath string) error {
 		}
 		if len(hashes) == 0 {
 			return fmt.Errorf("name %q not found or has no reachable objects", name)
+		}
+		names = []string{name}
+
+	case namespace != "":
+		var err error
+		hashes, names, err = reachableHashesForNamespace(namespace, objPath, metaPath)
+		if err != nil {
+			return fmt.Errorf("resolving namespace %q: %w", namespace, err)
 		}
 	}
 
@@ -85,7 +111,13 @@ func Export(objPath, metaPath, source, name, outPath string) error {
 			return err
 		}
 		objects = append(objects, objectEntry{
-			archivePath: filepath.Join("objects", rel),
+			// Tar archives are always POSIX-style regardless of host OS.
+			// filepath.Join would use '\' on Windows here, which Import's
+			// strings.HasPrefix(hdr.Name, "objects/") check would then
+			// never match — silently skipping every object on import.
+			// filepath.ToSlash normalizes rel before joining so the
+			// archive path is forward-slash on every platform.
+			archivePath: "objects/" + filepath.ToSlash(rel),
 			diskPath:    path,
 			info:        info,
 		})
@@ -97,11 +129,12 @@ func Export(objPath, metaPath, source, name, outPath string) error {
 
 	// Write manifest.
 	manifest := Manifest{
-		Source:   source,
-		Exported: time.Now().UTC(),
-		Version:  manifestVersion,
-		Objects:  len(objects),
-		Name:     name,
+		Source:    source,
+		Exported:  time.Now().UTC(),
+		Version:   manifestVersion,
+		Objects:   len(objects),
+		Name:      name,
+		Namespace: namespace,
 	}
 	manifestData, err := json.MarshalIndent(manifest, "", "  ")
 	if err != nil {
@@ -125,7 +158,7 @@ func Export(objPath, metaPath, source, name, outPath string) error {
 	}
 
 	if hashes != nil {
-		logEntries = filterLog(logEntries, hashes, name)
+		logEntries = filterLog(logEntries, hashes, names)
 	}
 
 	if len(logEntries) > 0 {
@@ -143,8 +176,14 @@ func Export(objPath, metaPath, source, name, outPath string) error {
 
 // Import unpacks a tar.gz archive into the destination CAS and metadata store.
 // The source from the manifest is used to prefix name labels.
-// Existing CAS objects are silently skipped.
+// Existing CAS objects are silently skipped. The destination log's header
+// is checked before anything is written, so an import into a store whose
+// log is in a newer format than this build understands changes nothing.
 func Import(archivePath, objPath, metaPath string) error {
+	if err := checkDestinationLog(metaPath); err != nil {
+		return err
+	}
+
 	f, err := os.Open(archivePath)
 	if err != nil {
 		return fmt.Errorf("opening archive: %w", err)
@@ -254,6 +293,83 @@ func reachableHashes(name, objPath, metaPath string) (map[string]bool, error) {
 	return visited, nil
 }
 
+// namesInNamespace returns every distinct name label in the log whose
+// label begins with "<namespace>/", in first-seen order. It scans the raw
+// log directly (rather than going through metadata.Store) to stay
+// consistent with resolveNameFromLog and the rest of this package, which
+// operates on export/import archives independently of a running store.
+func namesInNamespace(namespace, metaPath string) ([]string, error) {
+	entries, err := readLog(metaPath)
+	if err != nil {
+		return nil, err
+	}
+
+	type envelope struct {
+		Op      string          `json:"op"`
+		Payload json.RawMessage `json:"payload"`
+	}
+	type namePayload struct {
+		Label string `json:"label"`
+		Hash  string `json:"hash"`
+	}
+
+	prefix := namespace + "/"
+	seen := make(map[string]bool)
+	var names []string
+
+	for _, raw := range entries {
+		var env envelope
+		if err := json.Unmarshal(raw, &env); err != nil {
+			continue
+		}
+		if env.Op != "name-create" && env.Op != "name-update" {
+			continue
+		}
+		var p namePayload
+		if err := json.Unmarshal(env.Payload, &p); err != nil {
+			continue
+		}
+		if !strings.HasPrefix(p.Label, prefix) {
+			continue
+		}
+		if !seen[p.Label] {
+			seen[p.Label] = true
+			names = append(names, p.Label)
+		}
+	}
+
+	return names, nil
+}
+
+// reachableHashesForNamespace returns the union of all hashes reachable
+// from the current hash of every name defined in the given namespace,
+// along with the list of names that were resolved (for later log
+// filtering). A single visited set is shared across all names so
+// overlapping subtrees — a Collection referenced by two documents in the
+// same namespace, for example — are only walked once.
+func reachableHashesForNamespace(namespace, objPath, metaPath string) (map[string]bool, []string, error) {
+	names, err := namesInNamespace(namespace, metaPath)
+	if err != nil {
+		return nil, nil, err
+	}
+	if len(names) == 0 {
+		return nil, nil, fmt.Errorf("namespace %q not found or has no names", namespace)
+	}
+
+	visited := make(map[string]bool)
+	for _, name := range names {
+		rootHash, err := resolveNameFromLog(name, metaPath)
+		if err != nil {
+			return nil, nil, fmt.Errorf("resolving name %q: %w", name, err)
+		}
+		if err := traverse(rootHash, objPath, visited); err != nil {
+			return nil, nil, err
+		}
+	}
+
+	return visited, names, nil
+}
+
 // traverse recursively visits a hash and all hashes reachable from it.
 func traverse(hash, objPath string, visited map[string]bool) error {
 	if visited[hash] {
@@ -350,8 +466,11 @@ func resolveNameFromLog(name, metaPath string) (string, error) {
 	return "", fmt.Errorf("name %q not found", name)
 }
 
-// filterLog returns only log entries relevant to the given hash set and name.
-func filterLog(entries []json.RawMessage, hashes map[string]bool, name string) []json.RawMessage {
+// filterLog returns only log entries relevant to the given hash set and
+// name labels. names may contain a single label (single-name export) or
+// several (namespace export); every name-create/name-update entry whose
+// label appears in names is retained, preserving each label's full history.
+func filterLog(entries []json.RawMessage, hashes map[string]bool, names []string) []json.RawMessage {
 	type envelope struct {
 		Op      string          `json:"op"`
 		Payload json.RawMessage `json:"payload"`
@@ -362,6 +481,11 @@ func filterLog(entries []json.RawMessage, hashes map[string]bool, name string) [
 	type namePayload struct {
 		Label string `json:"label"`
 		Hash  string `json:"hash"`
+	}
+
+	nameSet := make(map[string]bool, len(names))
+	for _, n := range names {
+		nameSet[n] = true
 	}
 
 	var result []json.RawMessage
@@ -387,7 +511,7 @@ func filterLog(entries []json.RawMessage, hashes map[string]bool, name string) [
 			if err := json.Unmarshal(env.Payload, &p); err != nil {
 				continue
 			}
-			if p.Label == name {
+			if nameSet[p.Label] {
 				result = append(result, raw)
 			}
 		}
@@ -398,6 +522,18 @@ func filterLog(entries []json.RawMessage, hashes map[string]bool, name string) [
 
 // --- Log helpers ---
 
+// readLog reads the live store's on-disk log: a header line followed by
+// NDJSON (one compact JSON entry per line). This package works directly
+// off the raw log, independent of a running Store, but takes the header
+// rules from internal/metadata so there is one definition of which log
+// formats are readable. The header is checked and left out; only entries
+// are returned. A log written before headers existed is read as entries
+// from its first line.
+//
+// A store that has never been opened via metadata.Store.load() could
+// still be sitting in the older single-JSON-array format, so that shape
+// is also accepted here for safety — but nothing in this package ever
+// writes that format back out.
 func readLog(metaPath string) ([]json.RawMessage, error) {
 	logPath := filepath.Join(metaPath, "log.json")
 	data, err := os.ReadFile(logPath)
@@ -407,9 +543,38 @@ func readLog(metaPath string) ([]json.RawMessage, error) {
 	if err != nil {
 		return nil, err
 	}
+	if len(data) == 0 {
+		return nil, nil
+	}
+
+	if trimmed := bytes.TrimLeft(data, " \t\r\n"); len(trimmed) > 0 && trimmed[0] == '[' {
+		var entries []json.RawMessage
+		if err := json.Unmarshal(data, &entries); err != nil {
+			return nil, err
+		}
+		return entries, nil
+	}
+
+	_, data, err = metadata.SplitLogHeader(data)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", logPath, err)
+	}
+
 	var entries []json.RawMessage
-	if err := json.Unmarshal(data, &entries); err != nil {
-		return nil, err
+	for _, line := range bytes.Split(data, []byte("\n")) {
+		line = bytes.TrimRight(line, "\r")
+		if len(bytes.TrimSpace(line)) == 0 {
+			continue
+		}
+		entries = append(entries, append([]byte(nil), line...))
+	}
+
+	// A last line that isn't valid JSON is an interrupted write (a crash
+	// mid-append), not a committed entry; the store drops it the same way
+	// and trims it from the file on its next boot. Skip it here so an
+	// export taken before that boot still works. The file is not changed.
+	if n := len(entries); n > 0 && !json.Valid(entries[n-1]) {
+		entries = entries[:n-1]
 	}
 	return entries, nil
 }
@@ -457,7 +622,20 @@ func prefixNameLabels(entries []json.RawMessage, source string) ([]json.RawMessa
 	return result, nil
 }
 
-// mergeLog appends entries to the destination log file.
+// mergeLog appends entries to the destination log file as NDJSON lines —
+// a real append (O_APPEND), not a read-modify-rewrite of the whole file,
+// for the same reason Store.appendLine avoids it.
+//
+// If the destination log doesn't exist yet (or is empty), it's created
+// with a header. If it exists but is still in the legacy single-JSON-array
+// format (a store that predates the NDJSON migration and has never been
+// opened via metadata.Store.load()), it's migrated to NDJSON with a header
+// first so the append below lands on a consistent file rather than
+// corrupting it by mixing formats. An NDJSON log with a header is checked
+// first, so entries are never appended to a log in a newer format than
+// this build understands. An NDJSON log without a header is appended to
+// as it is; metadata.Store.load() adds the header the next time the store
+// opens.
 func mergeLog(metaPath string, entries []json.RawMessage) error {
 	if err := os.MkdirAll(metaPath, 0755); err != nil {
 		return err
@@ -465,25 +643,125 @@ func mergeLog(metaPath string, entries []json.RawMessage) error {
 
 	logPath := filepath.Join(metaPath, "log.json")
 
-	var existing []json.RawMessage
 	data, err := os.ReadFile(logPath)
 	if err != nil && !os.IsNotExist(err) {
 		return err
 	}
-	if err == nil {
-		if err := json.Unmarshal(data, &existing); err != nil {
-			return err
+	needNewline := false
+	switch trimmed := bytes.TrimLeft(data, " \t\r\n"); {
+	case len(trimmed) == 0:
+		if err := metadata.WriteFileAtomic(logPath, metadata.NewLogHeader(time.Now()).Line(), 0644); err != nil {
+			return fmt.Errorf("creating destination log: %w", err)
 		}
+	case trimmed[0] == '[':
+		var existing []json.RawMessage
+		if err := json.Unmarshal(data, &existing); err != nil {
+			return fmt.Errorf("parsing legacy log for migration: %w", err)
+		}
+		var buf bytes.Buffer
+		buf.Write(metadata.NewLogHeader(legacyCreated(existing)).Line())
+		for _, raw := range existing {
+			var compact bytes.Buffer
+			if err := json.Compact(&compact, raw); err != nil {
+				return fmt.Errorf("compacting entry during legacy migration: %w", err)
+			}
+			buf.Write(compact.Bytes())
+			buf.WriteByte('\n')
+		}
+		if err := metadata.WriteFileAtomic(logPath, buf.Bytes(), 0644); err != nil {
+			return fmt.Errorf("migrating legacy log before merge: %w", err)
+		}
+	default:
+		if _, _, err := metadata.SplitLogHeader(data); err != nil {
+			return fmt.Errorf("%s: %w", logPath, err)
+		}
+		// If the last line has no newline after it, add one so the first
+		// merged entry starts on a line of its own.
+		needNewline = data[len(data)-1] != '\n'
 	}
 
-	merged := append(existing, entries...)
-
-	out, err := json.MarshalIndent(merged, "", "  ")
+	f, err := os.OpenFile(logPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
 	if err != nil {
 		return err
 	}
+	defer f.Close()
 
-	return os.WriteFile(logPath, out, 0644)
+	if needNewline {
+		if _, err := f.Write([]byte("\n")); err != nil {
+			return err
+		}
+	}
+	for _, raw := range entries {
+		// Entries sourced from an import archive may still be
+		// pretty-printed (Export writes the archive's log with
+		// MarshalIndent for readability), which would embed literal
+		// newlines and break the one-line-per-entry NDJSON invariant.
+		// Compact defensively regardless of source.
+		var compact bytes.Buffer
+		if err := json.Compact(&compact, raw); err != nil {
+			return fmt.Errorf("compacting log entry for merge: %w", err)
+		}
+		if _, err := f.Write(compact.Bytes()); err != nil {
+			return err
+		}
+		if _, err := f.Write([]byte("\n")); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// checkDestinationLog refuses a destination log whose header names another
+// format or a newer version, or whose last line is incomplete (a crash
+// mid-append that the store has not yet repaired: appending after it would
+// join the imported entries to the broken line). A missing, empty, legacy
+// or header-less log is fine: mergeLog creates or upgrades it.
+func checkDestinationLog(metaPath string) error {
+	logPath := filepath.Join(metaPath, "log.json")
+	data, err := os.ReadFile(logPath)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if trimmed := bytes.TrimLeft(data, " \t\r\n"); len(trimmed) == 0 || trimmed[0] == '[' {
+		return nil
+	}
+	_, rest, err := metadata.SplitLogHeader(data)
+	if err != nil {
+		return fmt.Errorf("%s: %w", logPath, err)
+	}
+	if last := lastLine(rest); last != nil && !json.Valid(last) {
+		return fmt.Errorf("%s ends with an incomplete line (likely an interrupted write); start the server once to repair it, then import again", logPath)
+	}
+	return nil
+}
+
+// lastLine returns the last non-blank line of data, or nil if there is none.
+func lastLine(data []byte) []byte {
+	lines := bytes.Split(data, []byte("\n"))
+	for i := len(lines) - 1; i >= 0; i-- {
+		if line := bytes.TrimSpace(lines[i]); len(line) > 0 {
+			return line
+		}
+	}
+	return nil
+}
+
+// legacyCreated returns the time of the first entry in a legacy log, used
+// as the creation time in the header it gets on migration, or now if the
+// log has no readable first entry.
+func legacyCreated(entries []json.RawMessage) time.Time {
+	if len(entries) > 0 {
+		var first struct {
+			Created time.Time `json:"created"`
+		}
+		if json.Unmarshal(entries[0], &first) == nil && !first.Created.IsZero() {
+			return first.Created
+		}
+	}
+	return time.Now()
 }
 
 // --- Tar helpers ---

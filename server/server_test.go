@@ -13,11 +13,11 @@ import (
 	"testing"
 	"time"
 
-	"crypto/md5"
+	"crypto/sha256"
 	"encoding/hex"
 
-	"github.com/steveknoblock/hatcheck-go/internal/cas"
-	"github.com/steveknoblock/hatcheck-go/internal/metadata"
+	"github.com/steveknoblock/hatcheck/internal/cas"
+	"github.com/steveknoblock/hatcheck/internal/metadata"
 )
 
 // --- Test helpers ---
@@ -51,7 +51,7 @@ func newTestEnv(t *testing.T) (store *cas.Store, objPath, metaPath string, meta 
 	metaPath = filepath.Join(dir, "metadata")
 
 	store, err = cas.New(objPath, func(content string) string {
-		sum := md5.Sum([]byte(content))
+		sum := sha256.Sum256([]byte(content))
 		return hex.EncodeToString(sum[:])
 	})
 	if err != nil {
@@ -68,6 +68,8 @@ func newTestEnv(t *testing.T) (store *cas.Store, objPath, metaPath string, meta 
 		metadata.NewNameIndex(),
 		metadata.NewRelationIndex(),
 		metadata.NewCapabilityIndex(),
+		metadata.NewKindIndex(),
+		metadata.NewCreatedIndex(),
 	)
 	if err != nil {
 		t.Fatalf("failed to create metadata store: %v", err)
@@ -93,11 +95,14 @@ func makeArchive(t *testing.T, source string) []byte {
 }
 
 // stashOne is a test helper that stashes content and returns the hash.
+// stashHandler's response body is JSON ({"hash":..., "capability":...}) —
+// this must unmarshal it rather than return the raw body, or every caller
+// downstream ends up treating the whole JSON blob as "the hash".
 func stashOne(t *testing.T, store *cas.Store, meta *metadata.Store, content string) string {
 	t.Helper()
 
 	// Compute the hash the same way the store will so we can build a matching VR.
-	sum := md5.Sum([]byte(content))
+	sum := sha256.Sum256([]byte(content))
 	hash := hex.EncodeToString(sum[:])
 	vr := VerifiedRequest{
 		Capability: metadata.CapabilityPayload{Hash: hash},
@@ -110,7 +115,12 @@ func stashOne(t *testing.T, store *cas.Store, meta *metadata.Store, content stri
 	if w.Code != http.StatusCreated {
 		t.Fatalf("stashOne failed: %d %s", w.Code, w.Body.String())
 	}
-	return strings.TrimSpace(w.Body.String())
+
+	var result stashResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil {
+		t.Fatalf("stashOne: failed to unmarshal response %q: %v", w.Body.String(), err)
+	}
+	return result.Hash
 }
 
 // vrForHash returns a VerifiedRequest with the given hash and a test principal.
@@ -132,19 +142,29 @@ func TestStashHandler_Success(t *testing.T) {
 	store, _, _, meta := newTestEnv(t)
 
 	content := "hello #world"
-	sum := md5.Sum([]byte(content))
-	hash := hex.EncodeToString(sum[:])
+	sum := sha256.Sum256([]byte(content))
+	wantHash := hex.EncodeToString(sum[:])
 
 	req := httptest.NewRequest(http.MethodPost, "/stash", strings.NewReader(content))
 	w := httptest.NewRecorder()
-	stashHandler(w, req, store, meta, serverTestKey, testConfig(), vrForHash(hash))
+	stashHandler(w, req, store, meta, serverTestKey, testConfig(), vrForHash(wantHash))
 
 	if w.Code != http.StatusCreated {
 		t.Errorf("expected 201, got %d", w.Code)
 	}
-	got := strings.TrimSpace(w.Body.String())
-	if len(got) != 32 {
-		t.Errorf("expected 32-char hash, got %q", got)
+
+	var result stashResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil {
+		t.Fatalf("failed to unmarshal response %q: %v", w.Body.String(), err)
+	}
+	if result.Hash != wantHash {
+		t.Errorf("expected hash %q, got %q", wantHash, result.Hash)
+	}
+	if result.Capability.Hash != wantHash {
+		t.Errorf("expected capability to cover %q, got %q", wantHash, result.Capability.Hash)
+	}
+	if result.Capability.Perm != PermWrite {
+		t.Errorf("expected write capability, got perm %q", result.Capability.Perm)
 	}
 }
 
@@ -160,16 +180,41 @@ func TestStashHandler_WrongMethod(t *testing.T) {
 	}
 }
 
-func TestStashHandler_WrongHash(t *testing.T) {
+// TestStashHandler_CapabilityIrrelevant documents a real design point, not
+// an oversight: stash is auth-only (see routes.go — no cm.Protect wrapper).
+// There's no pre-existing capability to check the content's hash against,
+// because stash is the ownership-creation event itself — the server always
+// issues a fresh write capability for whatever hash the content produces,
+// regardless of what (if anything) is in vr.Capability. An older version of
+// this test asserted stash should 403 on a capability/content hash mismatch;
+// that behavior was intentionally removed, not broken.
+func TestStashHandler_CapabilityIrrelevant(t *testing.T) {
 	store, _, _, meta := newTestEnv(t)
 
-	// Capability covers a different hash than the content produces.
-	req := httptest.NewRequest(http.MethodPost, "/stash", strings.NewReader("hello #world"))
-	w := httptest.NewRecorder()
-	stashHandler(w, req, store, meta, serverTestKey, testConfig(), vrForHash("wrong-hash"))
+	content := "hello #world"
+	sum := sha256.Sum256([]byte(content))
+	wantHash := hex.EncodeToString(sum[:])
 
-	if w.Code != http.StatusForbidden {
-		t.Errorf("expected 403, got %d", w.Code)
+	// vr carries a capability for an unrelated hash — stash must still succeed.
+	req := httptest.NewRequest(http.MethodPost, "/stash", strings.NewReader(content))
+	w := httptest.NewRecorder()
+	stashHandler(w, req, store, meta, serverTestKey, testConfig(), vrForHash("completely-unrelated-hash"))
+
+	if w.Code != http.StatusCreated {
+		t.Fatalf("expected 201, got %d: %s", w.Code, w.Body.String())
+	}
+
+	var result stashResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil {
+		t.Fatalf("failed to unmarshal response %q: %v", w.Body.String(), err)
+	}
+	if result.Hash != wantHash {
+		t.Errorf("expected hash %q, got %q", wantHash, result.Hash)
+	}
+	// The issued capability must cover the real content hash, not the
+	// unrelated one that happened to be sitting in vr.Capability.
+	if result.Capability.Hash != wantHash {
+		t.Errorf("expected issued capability to cover %q, got %q", wantHash, result.Capability.Hash)
 	}
 }
 
@@ -380,6 +425,66 @@ func TestNamesHandler_PrefixStripped(t *testing.T) {
 	}
 }
 
+// TestNamesHandler_IncludesKind exercises the actual creation endpoints
+// (not AppendNameCreate directly) so KindIndex sees real stash/collection
+// entries, confirming /names correctly labels which of a namespace's
+// entries are plain documents versus Collections.
+func TestNamesHandler_IncludesKind(t *testing.T) {
+	store, _, _, meta := newTestEnv(t)
+
+	leafHash := stashOne(t, store, meta, "a plain document")
+	nameReq := httptest.NewRequest(http.MethodPost,
+		"/name?namespace=bob&label=doc&hash="+leafHash, nil)
+	nameW := httptest.NewRecorder()
+	nameHandler(nameW, nameReq, meta, vrForHash(leafHash))
+	if nameW.Code != http.StatusOK {
+		t.Fatalf("setup: failed to name leaf: %d %s", nameW.Code, nameW.Body.String())
+	}
+
+	colBody := `["` + leafHash + `"]`
+	colReq := httptest.NewRequest(http.MethodPost, "/collection", strings.NewReader(colBody))
+	colW := httptest.NewRecorder()
+	collectionHandler(colW, colReq, store, meta, serverTestKey, testConfig(), vrEmpty())
+	if colW.Code != http.StatusCreated {
+		t.Fatalf("setup: failed to create collection: %d %s", colW.Code, colW.Body.String())
+	}
+	var colResult stashResponse
+	json.Unmarshal(colW.Body.Bytes(), &colResult)
+
+	colNameReq := httptest.NewRequest(http.MethodPost,
+		"/name?namespace=bob&label=col&hash="+colResult.Hash, nil)
+	colNameW := httptest.NewRecorder()
+	nameHandler(colNameW, colNameReq, meta, vrForHash(colResult.Hash))
+	if colNameW.Code != http.StatusOK {
+		t.Fatalf("setup: failed to name collection: %d %s", colNameW.Code, colNameW.Body.String())
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/names?namespace=bob", nil)
+	w := httptest.NewRecorder()
+	namesHandler(w, req, meta, vrEmpty())
+
+	var result []struct {
+		Label string `json:"label"`
+		Hash  string `json:"hash"`
+		Kind  string `json:"kind"`
+	}
+	json.Unmarshal(w.Body.Bytes(), &result)
+	if len(result) != 2 {
+		t.Fatalf("expected 2 names, got %d: %v", len(result), result)
+	}
+
+	kinds := make(map[string]string, 2)
+	for _, r := range result {
+		kinds[r.Label] = r.Kind
+	}
+	if kinds["doc"] != "stash" {
+		t.Errorf("expected doc to have kind 'stash', got %q", kinds["doc"])
+	}
+	if kinds["col"] != "collection" {
+		t.Errorf("expected col to have kind 'collection', got %q", kinds["col"])
+	}
+}
+
 // --- nameHandler ---
 
 func TestNameHandler_CreateNew(t *testing.T) {
@@ -458,9 +563,16 @@ func TestCollectionHandler_Success(t *testing.T) {
 	if w.Code != http.StatusCreated {
 		t.Errorf("expected 201, got %d: %s", w.Code, w.Body.String())
 	}
-	hash := strings.TrimSpace(w.Body.String())
-	if len(hash) != 32 {
-		t.Errorf("expected 32-char hash, got %q", hash)
+
+	var result stashResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil {
+		t.Fatalf("failed to unmarshal response %q: %v", w.Body.String(), err)
+	}
+	if len(result.Hash) != 64 {
+		t.Errorf("expected 64-char hash, got %q", result.Hash)
+	}
+	if result.Capability.Hash != result.Hash {
+		t.Errorf("expected capability to cover %q, got %q", result.Hash, result.Capability.Hash)
 	}
 }
 
@@ -483,24 +595,41 @@ func TestRelationHandler_Success(t *testing.T) {
 	from := stashOne(t, store, meta, "from object #source")
 	to := stashOne(t, store, meta, "to object #target")
 
-	req := httptest.NewRequest(http.MethodPost,
-		"/relation?from="+from+"&rel=contextualizes&to="+to, nil)
+	body := `{"from":"` + from + `","rel":"contextualizes","to":"` + to + `"}`
+	req := httptest.NewRequest(http.MethodPost, "/relation", strings.NewReader(body))
 	w := httptest.NewRecorder()
 	relationHandler(w, req, store, meta, serverTestKey, testConfig(), vrEmpty())
 
 	if w.Code != http.StatusCreated {
-		t.Errorf("expected 201, got %d: %s", w.Code, w.Body.String())
+		t.Fatalf("expected 201, got %d: %s", w.Code, w.Body.String())
 	}
-	hash := strings.TrimSpace(w.Body.String())
-	if len(hash) != 32 {
-		t.Errorf("expected 32-char hash, got %q", hash)
+
+	var result stashResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil {
+		t.Fatalf("failed to unmarshal response %q: %v", w.Body.String(), err)
+	}
+	if len(result.Hash) != 64 {
+		t.Errorf("expected 64-char hash, got %q", result.Hash)
 	}
 }
 
 func TestRelationHandler_MissingParams(t *testing.T) {
 	store, _, _, meta := newTestEnv(t)
 
-	req := httptest.NewRequest(http.MethodPost, "/relation?from=abc&rel=contextualizes", nil)
+	body := `{"from":"abc","rel":"contextualizes"}` // "to" missing
+	req := httptest.NewRequest(http.MethodPost, "/relation", strings.NewReader(body))
+	w := httptest.NewRecorder()
+	relationHandler(w, req, store, meta, serverTestKey, testConfig(), vrEmpty())
+
+	if w.Code != http.StatusBadRequest {
+		t.Errorf("expected 400, got %d", w.Code)
+	}
+}
+
+func TestRelationHandler_MalformedBody(t *testing.T) {
+	store, _, _, meta := newTestEnv(t)
+
+	req := httptest.NewRequest(http.MethodPost, "/relation", strings.NewReader("not json"))
 	w := httptest.NewRecorder()
 	relationHandler(w, req, store, meta, serverTestKey, testConfig(), vrEmpty())
 
@@ -546,10 +675,13 @@ func TestRelationsHandler_WithRelations(t *testing.T) {
 	from := stashOne(t, store, meta, "from object")
 	to := stashOne(t, store, meta, "to object")
 
-	relReq := httptest.NewRequest(http.MethodPost,
-		"/relation?from="+from+"&rel=contextualizes&to="+to, nil)
+	relBody := `{"from":"` + from + `","rel":"contextualizes","to":"` + to + `"}`
+	relReq := httptest.NewRequest(http.MethodPost, "/relation", strings.NewReader(relBody))
 	relW := httptest.NewRecorder()
 	relationHandler(relW, relReq, store, meta, serverTestKey, testConfig(), vrEmpty())
+	if relW.Code != http.StatusCreated {
+		t.Fatalf("setup: failed to create relation: %d %s", relW.Code, relW.Body.String())
+	}
 
 	req := httptest.NewRequest(http.MethodGet, "/relations?hash="+from, nil)
 	w := httptest.NewRecorder()
@@ -584,6 +716,106 @@ func TestRelationsHandler_MissingHash(t *testing.T) {
 
 	if w.Code != http.StatusBadRequest {
 		t.Errorf("expected 400, got %d", w.Code)
+	}
+}
+
+// postRelation records a relation through relationHandler, failing the test on error.
+func postRelation(t *testing.T, store *cas.Store, meta *metadata.Store, from, rel, to string) {
+	t.Helper()
+	body := `{"from":"` + from + `","rel":"` + rel + `","to":"` + to + `"}`
+	req := httptest.NewRequest(http.MethodPost, "/relation", strings.NewReader(body))
+	w := httptest.NewRecorder()
+	relationHandler(w, req, store, meta, serverTestKey, testConfig(), vrEmpty())
+	if w.Code != http.StatusCreated {
+		t.Fatalf("setup: failed to create relation: %d %s", w.Code, w.Body.String())
+	}
+}
+
+func TestRelationsHandler_ByPredicate(t *testing.T) {
+	store, _, _, meta := newTestEnv(t)
+	a := stashOne(t, store, meta, "post a")
+	b := stashOne(t, store, meta, "post b")
+
+	postRelation(t, store, meta, a, "archived", a)
+	postRelation(t, store, meta, b, "contextualizes", a)
+	postRelation(t, store, meta, b, "archived", b)
+
+	req := httptest.NewRequest(http.MethodGet, "/relations?rel=archived", nil)
+	w := httptest.NewRecorder()
+	relationsHandler(w, req, meta, vrEmpty())
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+	var result map[string][]metadata.RelationPayload
+	json.Unmarshal(w.Body.Bytes(), &result)
+	got := result["relations"]
+	if len(got) != 2 {
+		t.Fatalf("expected 2 archived relations, got %d: %+v", len(got), got)
+	}
+	// Recorded order must be preserved: a before b.
+	if got[0].From != a || got[1].From != b {
+		t.Errorf("expected order [a, b], got [%s, %s]", got[0].From, got[1].From)
+	}
+	for _, r := range got {
+		if r.Rel != "archived" {
+			t.Errorf("unexpected predicate %q in archived results", r.Rel)
+		}
+	}
+}
+
+func TestRelationsHandler_ByPredicate_None(t *testing.T) {
+	_, _, _, meta := newTestEnv(t)
+
+	req := httptest.NewRequest(http.MethodGet, "/relations?rel=archived", nil)
+	w := httptest.NewRecorder()
+	relationsHandler(w, req, meta, vrEmpty())
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", w.Code)
+	}
+	// Must be an empty JSON array, not null, so clients can range over it.
+	if !strings.Contains(w.Body.String(), `"relations":[]`) {
+		t.Errorf("expected empty relations array, got %s", w.Body.String())
+	}
+}
+
+func TestRelationsHandler_ByPredicate_PreservesToggleOrder(t *testing.T) {
+	store, _, _, meta := newTestEnv(t)
+	a := stashOne(t, store, meta, "post a")
+
+	// archive, unarchive, archive again: both predicates keep every entry,
+	// in log order, so a caller can resolve "last one wins" across the two.
+	postRelation(t, store, meta, a, "archived", a)
+	postRelation(t, store, meta, a, "unarchived", a)
+	postRelation(t, store, meta, a, "archived", a)
+
+	req := httptest.NewRequest(http.MethodGet, "/relations?rel=archived", nil)
+	w := httptest.NewRecorder()
+	relationsHandler(w, req, meta, vrEmpty())
+	var result map[string][]metadata.RelationPayload
+	json.Unmarshal(w.Body.Bytes(), &result)
+	if len(result["relations"]) != 2 {
+		t.Errorf("expected 2 archived entries (duplicates kept), got %d", len(result["relations"]))
+	}
+}
+
+func TestRelationsHandler_HashAndPredicateFilters(t *testing.T) {
+	store, _, _, meta := newTestEnv(t)
+	a := stashOne(t, store, meta, "post a")
+	b := stashOne(t, store, meta, "post b")
+
+	postRelation(t, store, meta, a, "archived", a)
+	postRelation(t, store, meta, a, "contextualizes", b)
+
+	req := httptest.NewRequest(http.MethodGet, "/relations?hash="+a+"&rel=archived", nil)
+	w := httptest.NewRecorder()
+	relationsHandler(w, req, meta, vrEmpty())
+
+	var result map[string][]metadata.RelationPayload
+	json.Unmarshal(w.Body.Bytes(), &result)
+	if len(result["outgoing"]) != 1 || result["outgoing"][0].Rel != "archived" {
+		t.Errorf("expected only the archived outgoing relation, got %+v", result["outgoing"])
 	}
 }
 
@@ -630,6 +862,84 @@ func TestTagsHandler_WrongMethod(t *testing.T) {
 
 	if w.Code != http.StatusMethodNotAllowed {
 		t.Errorf("expected 405, got %d", w.Code)
+	}
+}
+
+// --- datesHandler ---
+
+func TestDatesHandler_Empty(t *testing.T) {
+	_, _, _, meta := newTestEnv(t)
+
+	req := httptest.NewRequest(http.MethodGet, "/dates", nil)
+	w := httptest.NewRecorder()
+	datesHandler(w, req, meta, vrEmpty())
+
+	if w.Code != http.StatusOK {
+		t.Errorf("expected 200, got %d", w.Code)
+	}
+	var result []string
+	json.Unmarshal(w.Body.Bytes(), &result)
+	if len(result) != 0 {
+		t.Errorf("expected empty dates, got %v", result)
+	}
+}
+
+func TestDatesHandler_WithDates(t *testing.T) {
+	store, _, _, meta := newTestEnv(t)
+	stashOne(t, store, meta, "content stashed today")
+
+	req := httptest.NewRequest(http.MethodGet, "/dates", nil)
+	w := httptest.NewRecorder()
+	datesHandler(w, req, meta, vrEmpty())
+
+	var result []string
+	json.Unmarshal(w.Body.Bytes(), &result)
+	if len(result) != 1 {
+		t.Fatalf("expected 1 date, got %v", result)
+	}
+	// Format sanity check: YYYY-MM-DD, 10 characters.
+	if len(result[0]) != 10 {
+		t.Errorf("expected YYYY-MM-DD formatted date, got %q", result[0])
+	}
+}
+
+func TestDatesHandler_WrongMethod(t *testing.T) {
+	_, _, _, meta := newTestEnv(t)
+
+	req := httptest.NewRequest(http.MethodPost, "/dates", nil)
+	w := httptest.NewRecorder()
+	datesHandler(w, req, meta, vrEmpty())
+
+	if w.Code != http.StatusMethodNotAllowed {
+		t.Errorf("expected 405, got %d", w.Code)
+	}
+}
+
+// TestDatesAndQueryHandler_RoundTrip confirms /dates and
+// /query?index=date&key=<date> work together — /dates tells the client
+// which dates have content, /query fetches what was stashed on one.
+func TestDatesAndQueryHandler_RoundTrip(t *testing.T) {
+	store, _, _, meta := newTestEnv(t)
+	hash := stashOne(t, store, meta, "content stashed today")
+
+	datesReq := httptest.NewRequest(http.MethodGet, "/dates", nil)
+	datesW := httptest.NewRecorder()
+	datesHandler(datesW, datesReq, meta, vrEmpty())
+
+	var dates []string
+	json.Unmarshal(datesW.Body.Bytes(), &dates)
+	if len(dates) != 1 {
+		t.Fatalf("expected 1 date, got %v", dates)
+	}
+
+	queryReq := httptest.NewRequest(http.MethodGet, "/query?index=date&key="+dates[0], nil)
+	queryW := httptest.NewRecorder()
+	queryHandler(queryW, queryReq, meta, vrEmpty())
+
+	var hashes []string
+	json.Unmarshal(queryW.Body.Bytes(), &hashes)
+	if len(hashes) != 1 || hashes[0] != hash {
+		t.Errorf("expected [%s], got %v", hash, hashes)
 	}
 }
 

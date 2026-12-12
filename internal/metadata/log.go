@@ -30,6 +30,10 @@ const (
 	OpNameUpdate       = "name-update"
 	OpCapability       = "capability"
 	OpCapabilityRevoke = "capability-revoke"
+	OpRoleAssign       = "role-assign"
+	OpRoleRevoke       = "role-revoke"
+	OpRoleGrantAdd     = "role-grant-add"
+	OpRoleGrantRemove  = "role-grant-remove"
 )
 
 // --- Payload structs ---
@@ -43,12 +47,6 @@ type StashPayload struct {
 type CollectionPayload struct {
 	Hash   string   `json:"hash"`
 	Hashes []string `json:"hashes"`
-}
-
-type ContextPayload struct {
-	Hash        string   `json:"hash"`
-	ShiftedFrom string   `json:"shifted_from"`
-	Hashes      []string `json:"hashes"`
 }
 
 type RelationPayload struct {
@@ -72,6 +70,14 @@ type RelationPayload struct {
 // Email is an optional human-readable annotation stored only when the user
 // has opted in. It is not included in the signing message and carries no
 // authority — Principal is the authoritative identifier for verification.
+//
+// Role is an optional annotation recording which role's grant caused this
+// capability to be issued (empty for capabilities issued directly, e.g. via
+// stash or the /capability endpoint). Like Email, it is excluded from the
+// signing message and carries no authority at verification time — it exists
+// purely so role removal and role-grant removal can find and bulk-revoke
+// the capabilities they issued, without becoming part of the security
+// boundary itself.
 type CapabilityPayload struct {
 	ID        string    `json:"id"`
 	Hash      string    `json:"hash"`
@@ -79,6 +85,7 @@ type CapabilityPayload struct {
 	Expires   time.Time `json:"expires"`
 	Principal string    `json:"principal,omitempty"`
 	Email     string    `json:"email,omitempty"`
+	Role      string    `json:"role,omitempty"`
 	Sig       string    `json:"sig"`
 }
 
@@ -95,6 +102,52 @@ type CapabilityRevokePayload struct {
 type NamePayload struct {
 	Label string `json:"label"`
 	Hash  string `json:"hash"`
+}
+
+// RoleAssignPayload records the assignment of a named role to a principal.
+// AssignedBy is the principal of the admin who made the assignment, included
+// for audit purposes. Reason is optional free-text documentation.
+type RoleAssignPayload struct {
+	Principal  string `json:"principal"`
+	Role       string `json:"role"`
+	AssignedBy string `json:"assigned_by"`
+	Reason     string `json:"reason,omitempty"`
+}
+
+// RoleRevokePayload records the removal of a named role from a principal.
+// RevokedBy is the principal of the admin who made the removal, included
+// for audit purposes. Reason is optional free-text documentation.
+type RoleRevokePayload struct {
+	Principal string `json:"principal"`
+	Role      string `json:"role"`
+	RevokedBy string `json:"revoked_by"`
+	Reason    string `json:"reason,omitempty"`
+}
+
+// RoleGrantPayload records that a role's definition grants a capability
+// template — a (Hash, Perm) pair. Hash may be "*" for a wildcard grant.
+// When a principal is assigned Role, one capability is issued per grant
+// currently on record for that role. AddedBy is the admin principal who
+// added the grant, for audit purposes.
+type RoleGrantPayload struct {
+	Role    string `json:"role"`
+	Hash    string `json:"hash"`
+	Perm    string `json:"perm"`
+	AddedBy string `json:"added_by"`
+	Reason  string `json:"reason,omitempty"`
+}
+
+// RoleGrantRemovePayload records the removal of a capability template from
+// a role's definition. It does not by itself revoke anything — the caller
+// is responsible for finding and revoking any capabilities that were issued
+// under this (Role, Hash, Perm) grant, the same way RoleRevokePayload does
+// not itself revoke capabilities.
+type RoleGrantRemovePayload struct {
+	Role      string `json:"role"`
+	Hash      string `json:"hash"`
+	Perm      string `json:"perm"`
+	RemovedBy string `json:"removed_by"`
+	Reason    string `json:"reason,omitempty"`
 }
 
 // --- Capability helpers ---
@@ -189,7 +242,10 @@ func (r *RevokedSet) IsRevoked(id string) bool {
 
 // --- ParseTags ---
 
-var hashtagRe = regexp.MustCompile(`#([a-zA-Z0-9_]+)`)
+// hashtagRe matches a tag: letters, digits and underscores, optionally joined
+// by single hyphens (#on-my-iphone). A hyphen only counts when a word
+// character follows it, so "#todo-" or "#todo--" yields "todo", not "todo-".
+var hashtagRe = regexp.MustCompile(`#([a-zA-Z0-9_]+(?:-[a-zA-Z0-9_]+)*)`)
 
 func ParseTags(content string) []string {
 	matches := hashtagRe.FindAllStringSubmatch(content, -1)

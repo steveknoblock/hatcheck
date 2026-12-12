@@ -3,9 +3,9 @@ package main
 import (
 	"net/http"
 
-	"github.com/steveknoblock/hatcheck-go/internal/auth"
-	"github.com/steveknoblock/hatcheck-go/internal/cas"
-	"github.com/steveknoblock/hatcheck-go/internal/metadata"
+	"github.com/steveknoblock/hatcheck/internal/auth"
+	"github.com/steveknoblock/hatcheck/internal/cas"
+	"github.com/steveknoblock/hatcheck/internal/metadata"
 )
 
 // registerRoutes wires all HTTP handlers to their paths. It is the single
@@ -60,18 +60,46 @@ func registerRoutes(
 	http.HandleFunc("/relation", Adapt(am.RequireAuth(rl.Write.Limit(func(w http.ResponseWriter, req *http.Request, vr VerifiedRequest) {
 		relationHandler(w, req, store, meta, cm.Key, cfg, vr)
 	}))))
+	http.HandleFunc("/context", Adapt(am.RequireAuth(rl.Write.Limit(func(w http.ResponseWriter, req *http.Request, vr VerifiedRequest) {
+		contextHandler(w, req, store, meta, cm.Key, cfg, vr)
+	}))))
 	http.HandleFunc("/relations", Adapt(am.RequireAuth(rl.Read.Limit(cm.Protect(PermRead, func(w http.ResponseWriter, req *http.Request, vr VerifiedRequest) {
 		relationsHandler(w, req, meta, vr)
 	})))))
 	http.HandleFunc("/tags", Adapt(am.RequireAuth(rl.Read.Limit(cm.Protect(PermRead, func(w http.ResponseWriter, req *http.Request, vr VerifiedRequest) {
 		tagsHandler(w, req, meta, vr)
 	})))))
-	http.HandleFunc("/export", Adapt(am.RequireAuth(rl.Admin.Limit(cm.Protect(PermAdmin, func(w http.ResponseWriter, req *http.Request, vr VerifiedRequest) {
+	http.HandleFunc("/object-meta", Adapt(am.RequireAuth(rl.Read.Limit(cm.Protect(PermRead, func(w http.ResponseWriter, req *http.Request, vr VerifiedRequest) {
+		objectMetaHandler(w, req, meta, vr)
+	})))))
+	http.HandleFunc("/dates", Adapt(am.RequireAuth(rl.Read.Limit(cm.Protect(PermRead, func(w http.ResponseWriter, req *http.Request, vr VerifiedRequest) {
+		datesHandler(w, req, meta, vr)
+	})))))
+	// /export requires only PermRead, not PermAdmin — every logged-in user
+	// already holds a wildcard read capability from login (see
+	// authenticateHandler), and reading is intentionally universal in this
+	// capability model, so exporting what you can already read follows the
+	// same rule rather than needing a separate admin grant. Rate-limited
+	// under Read to match, not Admin.
+	http.HandleFunc("/export", Adapt(am.RequireAuth(rl.Read.Limit(cm.Protect(PermRead, func(w http.ResponseWriter, req *http.Request, vr VerifiedRequest) {
 		exportHandler(w, req, cfg.ObjPath, cfg.MetaPath, vr)
 	})))))
-	http.HandleFunc("/import", Adapt(am.RequireAuth(rl.Admin.Limit(cm.Protect(PermAdmin, func(w http.ResponseWriter, req *http.Request, vr VerifiedRequest) {
+	// /import requires only PermWrite, not PermAdmin — importing is
+	// fundamentally a write operation (it creates new objects and Names
+	// from an uploaded archive), so anyone who can write can import,
+	// mirroring /export's "read implies export" rule one level up.
+	// Rate-limited under Write to match, not Admin.
+	// /import is auth-only, no capability required — same as /stash. Both
+	// are creation operations: import establishes ownership for whatever
+	// it creates (share.Import prefixes names with the source identifier),
+	// rather than requiring one first. Requiring PermWrite here would mean
+	// a brand-new user who hasn't stashed anything yet — and so holds no
+	// write capability at all — couldn't import until after they'd
+	// already written something, which doesn't match how /stash works for
+	// exactly the same kind of user.
+	http.HandleFunc("/import", Adapt(am.RequireAuth(rl.Write.Limit(func(w http.ResponseWriter, req *http.Request, vr VerifiedRequest) {
 		importHandler(w, req, cfg.ObjPath, cfg.MetaPath, vr)
-	})))))
+	}))))
 	// POST /capability issues a new capability. Other methods return 405.
 	http.HandleFunc("/capability", Adapt(am.RequireAuth(rl.Admin.Limit(cm.Protect(PermAdmin, func(w http.ResponseWriter, req *http.Request, vr VerifiedRequest) {
 		issueHandler(w, req, cm.Key, meta, vr)
@@ -94,6 +122,32 @@ func registerRoutes(
 	// for admin visibility — never the signing key or bootstrap token value.
 	http.HandleFunc("/config", Adapt(am.RequireAuth(rl.Admin.Limit(cm.Protect(PermAdmin, func(w http.ResponseWriter, req *http.Request, vr VerifiedRequest) {
 		configHandler(w, req, cfg, store, meta, vr)
+	})))))
+
+	// Role management — all routes require PermAdmin.
+	// POST /role/assign        — assign a role to a principal (issues capabilities for its grants)
+	// POST /role/revoke        — remove a role from a principal (revokes capabilities issued under it)
+	// GET  /roles              — list all active roles, filtered by ?principal= or ?role=
+	// POST /role/grant         — add a capability template to a role's definition (issues it to existing members)
+	// POST /role/grant/revoke  — remove a capability template from a role's definition (revokes it from existing members)
+	// GET  /role/grants        — list the capability templates a role currently grants
+	http.HandleFunc("/role/assign", Adapt(am.RequireAuth(rl.Admin.Limit(cm.Protect(PermAdmin, func(w http.ResponseWriter, req *http.Request, vr VerifiedRequest) {
+		roleAssignHandler(w, req, meta, cm, cfg, vr)
+	})))))
+	http.HandleFunc("/role/revoke", Adapt(am.RequireAuth(rl.Admin.Limit(cm.Protect(PermAdmin, func(w http.ResponseWriter, req *http.Request, vr VerifiedRequest) {
+		roleRevokeHandler(w, req, meta, cm, cfg, vr)
+	})))))
+	http.HandleFunc("/roles", Adapt(am.RequireAuth(rl.Admin.Limit(cm.Protect(PermAdmin, func(w http.ResponseWriter, req *http.Request, vr VerifiedRequest) {
+		rolesHandler(w, req, meta, vr)
+	})))))
+	http.HandleFunc("/role/grant", Adapt(am.RequireAuth(rl.Admin.Limit(cm.Protect(PermAdmin, func(w http.ResponseWriter, req *http.Request, vr VerifiedRequest) {
+		roleGrantAddHandler(w, req, meta, cm, cfg, vr)
+	})))))
+	http.HandleFunc("/role/grant/revoke", Adapt(am.RequireAuth(rl.Admin.Limit(cm.Protect(PermAdmin, func(w http.ResponseWriter, req *http.Request, vr VerifiedRequest) {
+		roleGrantRemoveHandler(w, req, meta, cm, cfg, vr)
+	})))))
+	http.HandleFunc("/role/grants", Adapt(am.RequireAuth(rl.Admin.Limit(cm.Protect(PermAdmin, func(w http.ResponseWriter, req *http.Request, vr VerifiedRequest) {
+		roleGrantsHandler(w, req, meta, vr)
 	})))))
 
 	http.Handle("/ui/", http.StripPrefix("/ui/", http.FileServer(http.Dir(cfg.UIPath))))

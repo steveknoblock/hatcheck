@@ -1,7 +1,7 @@
 package main
 
 import (
-	"crypto/md5"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -11,10 +11,10 @@ import (
 	"os"
 	"time"
 
-	"github.com/steveknoblock/hatcheck-go/internal/auth"
-	"github.com/steveknoblock/hatcheck-go/internal/cas"
-	"github.com/steveknoblock/hatcheck-go/internal/metadata"
-	"github.com/steveknoblock/hatcheck-go/internal/share"
+	"github.com/steveknoblock/hatcheck/internal/auth"
+	"github.com/steveknoblock/hatcheck/internal/cas"
+	"github.com/steveknoblock/hatcheck/internal/metadata"
+	"github.com/steveknoblock/hatcheck/internal/share"
 )
 
 // Perm constants define the operations a capability may authorize.
@@ -232,12 +232,27 @@ func namesHandler(w http.ResponseWriter, req *http.Request, meta *metadata.Store
 	}
 
 	names := meta.NamesInNamespace(namespace)
-	if names == nil {
-		names = []metadata.NameEntry{}
+
+	// Enrich each entry with its target's kind (stash/collection/relation)
+	// so the client can tell what a name points to — e.g. show a
+	// Collection with a different icon than a plain document — without
+	// fetching and parsing every single one's content just to find out.
+	type nameWithKind struct {
+		Label string `json:"label"`
+		Hash  string `json:"hash"`
+		Kind  string `json:"kind,omitempty"`
+	}
+	result := make([]nameWithKind, len(names))
+	for i, n := range names {
+		result[i] = nameWithKind{
+			Label: n.Label,
+			Hash:  n.Hash,
+			Kind:  meta.KindOf(n.Hash),
+		}
 	}
 
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(names)
+	json.NewEncoder(w).Encode(result)
 }
 
 // nameHandler creates or updates a Name in the metadata store.
@@ -365,8 +380,20 @@ func relationHandler(w http.ResponseWriter, req *http.Request, store *cas.Store,
 	json.NewEncoder(w).Encode(stashResponse{Hash: hash, Capability: cap})
 }
 
-// relationsHandler returns all relations for the given hash.
+// relationsHandler returns relations, in one of two forms.
+//
 // GET /relations?hash=<hash>
+//
+//	every relation with hash on either end, as {"outgoing":[...],"incoming":[...]}.
+//
+// GET /relations?rel=<predicate>
+//
+//	every relation in the whole log with that predicate, in the order they were
+//	recorded, as {"relations":[...]}. This lets a caller read a predicate-wide
+//	set (e.g. all "archived" posts) in one request instead of one per hash.
+//
+// If both are given, the hash form is returned with each side filtered to
+// that predicate.
 func relationsHandler(w http.ResponseWriter, req *http.Request, meta *metadata.Store, vr VerifiedRequest) {
 	if req.Method != http.MethodGet {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -374,12 +401,25 @@ func relationsHandler(w http.ResponseWriter, req *http.Request, meta *metadata.S
 	}
 
 	hash := req.URL.Query().Get("hash")
+	rel := req.URL.Query().Get("rel")
+	if hash == "" && rel == "" {
+		http.Error(w, "missing hash or rel parameter", http.StatusBadRequest)
+		return
+	}
+
 	if hash == "" {
-		http.Error(w, "missing hash parameter", http.StatusBadRequest)
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(struct {
+			Relations []metadata.RelationPayload `json:"relations"`
+		}{Relations: meta.RelationsByPredicate(rel)})
 		return
 	}
 
 	outgoing, incoming := meta.RelationsForHash(hash)
+	if rel != "" {
+		outgoing = filterByPredicate(outgoing, rel)
+		incoming = filterByPredicate(incoming, rel)
+	}
 
 	if outgoing == nil {
 		outgoing = []metadata.RelationPayload{}
@@ -400,6 +440,56 @@ func relationsHandler(w http.ResponseWriter, req *http.Request, meta *metadata.S
 	})
 }
 
+// filterByPredicate returns the relations in rels whose predicate is rel,
+// preserving order. It builds a new slice rather than filtering in place,
+// because rels may alias the relation index's own storage.
+func filterByPredicate(rels []metadata.RelationPayload, rel string) []metadata.RelationPayload {
+	out := make([]metadata.RelationPayload, 0, len(rels))
+	for _, r := range rels {
+		if r.Rel == rel {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// objectMetaHandler returns per-hash metadata not otherwise available in a
+// single call: tags, creation timestamp, and kind. Added for the relations
+// treemap, which needs this for every direct neighbor of whatever object
+// is currently open — bundling it into one endpoint avoids three separate
+// round trips (tags, /query?index=created, /query?index=kind) per neighbor.
+// GET /object-meta?hash=<hash>
+func objectMetaHandler(w http.ResponseWriter, req *http.Request, meta *metadata.Store, vr VerifiedRequest) {
+	if req.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	hash := req.URL.Query().Get("hash")
+	if hash == "" {
+		http.Error(w, "missing hash parameter", http.StatusBadRequest)
+		return
+	}
+
+	tags := meta.TagsForHash(hash)
+	if tags == nil {
+		tags = []string{}
+	}
+
+	type objectMetaResponse struct {
+		Tags    []string  `json:"tags"`
+		Created time.Time `json:"created"`
+		Kind    string    `json:"kind"`
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(objectMetaResponse{
+		Tags:    tags,
+		Created: meta.CreatedAt(hash),
+		Kind:    meta.KindOf(hash),
+	})
+}
+
 // tagsHandler returns all known tag keys from the tag index.
 // GET /tags
 func tagsHandler(w http.ResponseWriter, req *http.Request, meta *metadata.Store, vr VerifiedRequest) {
@@ -417,9 +507,31 @@ func tagsHandler(w http.ResponseWriter, req *http.Request, meta *metadata.Store,
 	json.NewEncoder(w).Encode(tags)
 }
 
+// datesHandler returns all dates that have at least one stash entry,
+// most-recent-first. Used to populate the date-browsing view in the UI —
+// selecting one of these dates and querying /query?index=date&key=<date>
+// is how content gets found by when it was stashed rather than by name.
+// GET /dates
+func datesHandler(w http.ResponseWriter, req *http.Request, meta *metadata.Store, vr VerifiedRequest) {
+	if req.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	dates := meta.AllDates()
+	if dates == nil {
+		dates = []string{}
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(dates)
+}
+
 // exportHandler streams a tar.gz archive to the client.
 // GET /export?source=bob
 // GET /export?source=bob&name=my-document
+// GET /export?source=bob&namespace=bob
+// name and namespace are mutually exclusive; specifying both is an error.
 func exportHandler(w http.ResponseWriter, req *http.Request, objPath, metaPath string, vr VerifiedRequest) {
 	if req.Method != http.MethodGet {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -428,9 +540,14 @@ func exportHandler(w http.ResponseWriter, req *http.Request, objPath, metaPath s
 
 	source := req.URL.Query().Get("source")
 	name := req.URL.Query().Get("name")
+	namespace := req.URL.Query().Get("namespace")
 
 	if source == "" {
 		http.Error(w, "missing source parameter", http.StatusBadRequest)
+		return
+	}
+	if name != "" && namespace != "" {
+		http.Error(w, "name and namespace are mutually exclusive", http.StatusBadRequest)
 		return
 	}
 
@@ -442,7 +559,7 @@ func exportHandler(w http.ResponseWriter, req *http.Request, objPath, metaPath s
 	defer os.Remove(tmp.Name())
 	tmp.Close()
 
-	if err := share.Export(objPath, metaPath, source, name, tmp.Name()); err != nil {
+	if err := share.Export(objPath, metaPath, source, name, namespace, tmp.Name()); err != nil {
 		http.Error(w, "export failed: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
@@ -568,24 +685,25 @@ func revokeHandler(w http.ResponseWriter, req *http.Request, meta *metadata.Stor
 }
 
 func main() {
+	logBuildInfo()
 	cfg := LoadConfig()
 
-	// Initialise the CAS with an MD5 hash function.
+	// Initialise the CAS with a SHA-256 hash function.
 	store, err := cas.New(cfg.ObjPath, func(content string) string {
-		sum := md5.Sum([]byte(content))
+		sum := sha256.Sum256([]byte(content))
 		return hex.EncodeToString(sum[:])
 	})
 	if err != nil {
 		log.Fatalf("failed to initialise object store: %v", err)
 	}
 
-	meta, err := metadata.New(cfg.MetaPath,
-		metadata.NewTagIndex(),
-		metadata.NewDateIndex(),
-		metadata.NewNameIndex(),
-		metadata.NewRelationIndex(),
+	// The pure data indexes come from one shared list; the server adds the
+	// access-control indexes (capabilities and roles) on top of it.
+	indexes := append(metadata.DefaultIndexes(),
 		metadata.NewCapabilityIndex(),
+		metadata.NewRoleIndex(),
 	)
+	meta, err := metadata.New(cfg.MetaPath, indexes...)
 	if err != nil {
 		log.Fatalf("failed to load metadata store: %v", err)
 	}

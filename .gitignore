@@ -1,6 +1,8 @@
 # Hatcheck
-hatcheck
-hatcheck-server
+/hatcheck
+/hatcheck-server
+/cmd/hatcheck/hatcheck
+/backups/
 /objects/
 /metadata/
 
@@ -24,4 +26,4 @@ hatcheck-server
 /.hatcheck.pid
 /hatcheck.log
 /backups/
-*:Zone.Identifier
+docker-compose.override.yml

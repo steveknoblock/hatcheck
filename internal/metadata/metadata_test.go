@@ -1,6 +1,8 @@
 package metadata
 
 import (
+	"bytes"
+	"encoding/json"
 	"os"
 	"testing"
 	"time"
@@ -15,7 +17,7 @@ func newTestStore(t *testing.T) *Store {
 	}
 	t.Cleanup(func() { os.RemoveAll(dir) })
 
-	store, err := New(dir, &TagIndex{}, &DateIndex{}, &NameIndex{}, &RelationIndex{})
+	store, err := New(dir, NewTagIndex(), NewDateIndex(), NewNameIndex(), NewRelationIndex())
 	if err != nil {
 		t.Fatalf("New() error: %v", err)
 	}
@@ -73,6 +75,37 @@ func TestParseTags_Underscore(t *testing.T) {
 	}
 }
 
+func TestParseTags_Hyphen(t *testing.T) {
+	tags := ParseTags("Filed under #on-my-iphone and #cebs-notes-2 today.")
+	if len(tags) != 2 || tags[0] != "on-my-iphone" || tags[1] != "cebs-notes-2" {
+		t.Errorf("expected [on-my-iphone cebs-notes-2], got %v", tags)
+	}
+}
+
+func TestParseTags_HyphenOnlyInside(t *testing.T) {
+	cases := map[string][]string{
+		"#todo- next":     {"todo"},
+		"#todo-- next":    {"todo"},
+		"#a-b- and #c":    {"a-b", "c"},
+		"# - not a tag":   {},
+		"#-leading":       {},
+		"#Mixed-Case-Tag": {"mixed-case-tag"},
+		"#snake_case-and": {"snake_case-and"},
+	}
+	for in, want := range cases {
+		got := ParseTags(in)
+		if len(got) != len(want) {
+			t.Errorf("ParseTags(%q) = %v, want %v", in, got, want)
+			continue
+		}
+		for i := range want {
+			if got[i] != want[i] {
+				t.Errorf("ParseTags(%q) = %v, want %v", in, got, want)
+			}
+		}
+	}
+}
+
 // --- New ---
 
 func TestNew_EmptyStore(t *testing.T) {
@@ -97,7 +130,7 @@ func TestNew_PersistsAcrossReload(t *testing.T) {
 	}
 	defer os.RemoveAll(dir)
 
-	store, err := New(dir, &TagIndex{}, &DateIndex{}, &NameIndex{}, &RelationIndex{})
+	store, err := New(dir, NewTagIndex(), NewDateIndex(), NewNameIndex(), NewRelationIndex())
 	if err != nil {
 		t.Fatalf("New() error: %v", err)
 	}
@@ -105,7 +138,7 @@ func TestNew_PersistsAcrossReload(t *testing.T) {
 		t.Fatalf("AppendStash() error: %v", err)
 	}
 
-	store2, err := New(dir, &TagIndex{}, &DateIndex{}, &NameIndex{}, &RelationIndex{})
+	store2, err := New(dir, NewTagIndex(), NewDateIndex(), NewNameIndex(), NewRelationIndex())
 	if err != nil {
 		t.Fatalf("New() reload error: %v", err)
 	}
@@ -124,10 +157,10 @@ func TestNew_RebuildIndexesOnReload(t *testing.T) {
 	}
 	defer os.RemoveAll(dir)
 
-	store, _ := New(dir, &TagIndex{}, &DateIndex{}, &NameIndex{}, &RelationIndex{})
+	store, _ := New(dir, NewTagIndex(), NewDateIndex(), NewNameIndex(), NewRelationIndex())
 	store.AppendStash("hash1", 10, "Note #ideas")
 
-	store2, _ := New(dir, &TagIndex{}, &DateIndex{}, &NameIndex{}, &RelationIndex{})
+	store2, _ := New(dir, NewTagIndex(), NewDateIndex(), NewNameIndex(), NewRelationIndex())
 	results := store2.Query("tag", "ideas")
 	if len(results) != 1 {
 		t.Errorf("expected tag index rebuilt after reload, got %d results", len(results))
@@ -385,5 +418,235 @@ func TestTagsForHash_IgnoresNonStashEntries(t *testing.T) {
 	tags := store.TagsForHash("hash1")
 	if len(tags) != 1 || tags[0] != "ideas" {
 		t.Errorf("expected [ideas], got %v", tags)
+	}
+}
+
+func TestTagsForHash_SurvivesReload(t *testing.T) {
+	dir := t.TempDir()
+	newStore := func() *Store {
+		st, err := New(dir, NewTagIndex(), NewDateIndex(), NewNameIndex(), NewRelationIndex())
+		if err != nil {
+			t.Fatalf("New() error: %v", err)
+		}
+		return st
+	}
+
+	store := newStore()
+	store.AppendStash("hash1", 10, "First #draft")
+	store.AppendStash("hash1", 10, "Second #draft #published")
+	store.AppendStash("hash2", 10, "Other #ideas")
+
+	// A fresh Store reads the log from disk; the map must be rebuilt, with
+	// the most recent stash for hash1 winning.
+	store2 := newStore()
+	if tags := store2.TagsForHash("hash1"); len(tags) != 2 || tags[1] != "published" {
+		t.Errorf("hash1 after reload: got %v, want [draft published]", tags)
+	}
+	if tags := store2.TagsForHash("hash2"); len(tags) != 1 || tags[0] != "ideas" {
+		t.Errorf("hash2 after reload: got %v, want [ideas]", tags)
+	}
+	if tags := store2.TagsForHash("nope"); tags == nil || len(tags) != 0 {
+		t.Errorf("unknown hash should give an empty non-nil slice, got %#v", tags)
+	}
+}
+
+func TestTagsForHash_UntaggedStashIsEmptyNotNil(t *testing.T) {
+	store := newTestStore(t)
+	store.AppendStash("hash1", 10, "no tags here")
+	if tags := store.TagsForHash("hash1"); tags == nil || len(tags) != 0 {
+		t.Errorf("got %#v, want empty non-nil slice", tags)
+	}
+}
+
+func TestTagsForHash_TracksAppendBatch(t *testing.T) {
+	store := newTestStore(t)
+	payload, _ := json.Marshal(StashPayload{Hash: "hb", Size: 1, Tags: []string{"batched"}})
+	if err := store.AppendBatch([]Entry{{Op: OpStash, Payload: payload}}); err != nil {
+		t.Fatal(err)
+	}
+	if tags := store.TagsForHash("hb"); len(tags) != 1 || tags[0] != "batched" {
+		t.Errorf("got %v, want [batched]", tags)
+	}
+}
+
+// --- AppendBatch ---
+
+func TestAppendBatch_AddsAllEntriesTogether(t *testing.T) {
+	store := newTestStore(t)
+
+	relPayload1, _ := json.Marshal(RelationPayload{Hash: "rel1", From: "item1", Rel: "is-context-for", To: "subject1"})
+	relPayload2, _ := json.Marshal(RelationPayload{Hash: "rel2", From: "item2", Rel: "is-context-for", To: "subject1"})
+	colPayload, _ := json.Marshal(CollectionPayload{Hash: "ctx1", Hashes: []string{"rel1", "rel2"}})
+
+	entries := []Entry{
+		{Op: OpRelation, Created: time.Now().UTC(), Payload: relPayload1},
+		{Op: OpRelation, Created: time.Now().UTC(), Payload: relPayload2},
+		{Op: OpCollection, Created: time.Now().UTC(), Payload: colPayload},
+	}
+
+	if err := store.AppendBatch(entries); err != nil {
+		t.Fatalf("AppendBatch() error: %v", err)
+	}
+	if len(store.Log) != 3 {
+		t.Fatalf("expected 3 log entries in memory, got %d", len(store.Log))
+	}
+
+	// Reload from disk to confirm the whole batch was actually persisted,
+	// not just held in memory.
+	reloaded, err := New(store.logPath[:len(store.logPath)-len("/log.json")], NewTagIndex(), NewDateIndex(), NewNameIndex(), NewRelationIndex())
+	if err != nil {
+		t.Fatalf("reload error: %v", err)
+	}
+	if len(reloaded.Log) != 3 {
+		t.Fatalf("expected 3 entries after reload, got %d", len(reloaded.Log))
+	}
+	if reloaded.Log[2].Op != OpCollection {
+		t.Errorf("expected last entry to be the collection, got %q", reloaded.Log[2].Op)
+	}
+}
+
+func TestAppendBatch_EmptyIsNoOp(t *testing.T) {
+	store := newTestStore(t)
+
+	if err := store.AppendBatch(nil); err != nil {
+		t.Fatalf("AppendBatch(nil) error: %v", err)
+	}
+	if len(store.Log) != 0 {
+		t.Fatalf("expected no entries, got %d", len(store.Log))
+	}
+}
+
+func TestAppendBatch_UpdatesIndexes(t *testing.T) {
+	store := newTestStore(t)
+
+	relPayload, _ := json.Marshal(RelationPayload{Hash: "rel1", From: "item1", Rel: "is-context-for", To: "subject1"})
+	colPayload, _ := json.Marshal(CollectionPayload{Hash: "ctx1", Hashes: []string{"rel1"}})
+
+	entries := []Entry{
+		{Op: OpRelation, Created: time.Now().UTC(), Payload: relPayload},
+		{Op: OpCollection, Created: time.Now().UTC(), Payload: colPayload},
+	}
+	if err := store.AppendBatch(entries); err != nil {
+		t.Fatalf("AppendBatch() error: %v", err)
+	}
+
+	// RelationIndex should see the batched relation without a separate
+	// AppendRelation call — confirms indexes are updated for every entry
+	// in the batch, not just the last one.
+	results := store.Query("relation", "to:subject1")
+	if len(results) != 1 {
+		t.Fatalf("expected 1 relation indexed for to:subject1, got %d", len(results))
+	}
+}
+
+// --- NDJSON persistence ---
+
+func TestStore_MigratesLegacyArrayFormatOnLoad(t *testing.T) {
+	dir, err := os.MkdirTemp("", "hatcheck-meta-*")
+	if err != nil {
+		t.Fatalf("failed to create temp dir: %v", err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+
+	legacy := `[
+  {"op":"stash","created":"2024-01-01T00:00:00Z","payload":{"hash":"aaa","size":3,"content":"x"}},
+  {"op":"stash","created":"2024-01-02T00:00:00Z","payload":{"hash":"bbb","size":3,"content":"y"}}
+]`
+	if err := os.WriteFile(dir+"/log.json", []byte(legacy), 0644); err != nil {
+		t.Fatalf("failed to seed legacy log: %v", err)
+	}
+
+	store, err := New(dir, NewTagIndex(), NewDateIndex(), NewNameIndex(), NewRelationIndex())
+	if err != nil {
+		t.Fatalf("New() error: %v", err)
+	}
+	if len(store.Log) != 2 {
+		t.Fatalf("expected 2 entries loaded from legacy format, got %d", len(store.Log))
+	}
+
+	// The original should be preserved for inspection...
+	if _, err := os.Stat(dir + "/log.json.pre-ndjson.bak"); err != nil {
+		t.Errorf("expected pre-migration backup to exist: %v", err)
+	}
+
+	// ...and the live file should now be a header followed by one compact
+	// JSON object per line.
+	migrated, err := os.ReadFile(dir + "/log.json")
+	if err != nil {
+		t.Fatalf("failed to read migrated log: %v", err)
+	}
+	lines := bytes.Split(bytes.TrimRight(migrated, "\n"), []byte("\n"))
+	if len(lines) != 3 {
+		t.Fatalf("expected a header and 2 NDJSON lines after migration, got %d lines", len(lines))
+	}
+	var header LogHeader
+	if err := json.Unmarshal(lines[0], &header); err != nil || header.Format != LogFormat || header.Version != LogVersion {
+		t.Errorf("expected first line to be a version %d header, got %s", LogVersion, lines[0])
+	}
+	if want := time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC); !header.Created.Equal(want) {
+		t.Errorf("expected header created %v (first entry), got %v", want, header.Created)
+	}
+	for i, line := range lines[1:] {
+		var entry Entry
+		if err := json.Unmarshal(line, &entry); err != nil {
+			t.Errorf("migrated line %d is not valid standalone JSON: %v", i, err)
+		}
+	}
+
+	// A subsequent append should be a real append, not another rewrite —
+	// confirmed indirectly by re-loading and checking the entry landed.
+	store.AppendStash("ccc", 3, "z")
+	store2, err := New(dir, NewTagIndex(), NewDateIndex(), NewNameIndex(), NewRelationIndex())
+	if err != nil {
+		t.Fatalf("New() reload error: %v", err)
+	}
+	if len(store2.Log) != 3 {
+		t.Fatalf("expected 3 entries after append + reload, got %d", len(store2.Log))
+	}
+}
+
+func TestStore_DropsUnparsableTrailingLine(t *testing.T) {
+	dir, err := os.MkdirTemp("", "hatcheck-meta-*")
+	if err != nil {
+		t.Fatalf("failed to create temp dir: %v", err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+
+	// A well-formed entry followed by a truncated one, as if the process
+	// died mid-write of the second line.
+	good := `{"op":"stash","created":"2024-01-01T00:00:00Z","payload":{"hash":"aaa","size":3,"content":"x"}}`
+	truncated := `{"op":"stash","created":"2024-01-02T00:00:00Z","payl`
+	content := good + "\n" + truncated
+	if err := os.WriteFile(dir+"/log.json", []byte(content), 0644); err != nil {
+		t.Fatalf("failed to seed log: %v", err)
+	}
+
+	store, err := New(dir, NewTagIndex(), NewDateIndex(), NewNameIndex(), NewRelationIndex())
+	if err != nil {
+		t.Fatalf("New() should not fail on a truncated trailing line, got: %v", err)
+	}
+	if len(store.Log) != 1 {
+		t.Fatalf("expected the good entry to load and the truncated one to be dropped, got %d entries", len(store.Log))
+	}
+}
+
+func TestStore_CorruptMiddleLineFailsToLoad(t *testing.T) {
+	dir, err := os.MkdirTemp("", "hatcheck-meta-*")
+	if err != nil {
+		t.Fatalf("failed to create temp dir: %v", err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+
+	// Corruption in the middle of the file (not the last line) is real
+	// data loss risk, not an interrupted write — it should fail loudly
+	// rather than be silently dropped.
+	corruptMiddle := `{"op":"stash","created":"2024-01-01T00:00:00Z","payl
+{"op":"stash","created":"2024-01-02T00:00:00Z","payload":{"hash":"bbb","size":3,"content":"y"}}`
+	if err := os.WriteFile(dir+"/log.json", []byte(corruptMiddle), 0644); err != nil {
+		t.Fatalf("failed to seed log: %v", err)
+	}
+
+	if _, err := New(dir, NewTagIndex(), NewDateIndex(), NewNameIndex(), NewRelationIndex()); err == nil {
+		t.Fatal("expected New() to fail on mid-file corruption, got nil error")
 	}
 }

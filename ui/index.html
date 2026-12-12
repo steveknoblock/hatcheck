@@ -112,6 +112,67 @@
             color: var(--accent);
         }
 
+        .ns-recent {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 5px;
+            padding: 8px 10px;
+            border-bottom: 1px solid var(--border);
+        }
+
+        .ns-recent:empty { display: none; }
+
+        .ns-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            padding: 3px 6px 3px 10px;
+            border-radius: 999px;
+            border: 1px solid var(--border);
+            background: var(--surface);
+            color: var(--text-dim);
+            font-size: 11px;
+            cursor: pointer;
+            transition: all 0.1s;
+            max-width: 160px;
+        }
+
+        .ns-pill span.ns-pill-label {
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .ns-pill:hover {
+            border-color: var(--accent);
+            color: var(--accent);
+        }
+
+        .ns-pill.active {
+            background: rgba(51,119,170,0.12);
+            border-color: var(--accent);
+            color: var(--accent);
+            font-weight: 700;
+        }
+
+        .ns-pill-remove {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 14px;
+            height: 14px;
+            border-radius: 50%;
+            color: var(--text-muted);
+            font-size: 12px;
+            line-height: 1;
+            flex-shrink: 0;
+        }
+
+        .ns-pill-remove:hover {
+            background: rgba(0,0,0,0.12);
+            color: var(--text);
+        }
+
         .ns-go {
             padding: 4px 10px;
             background: var(--accent);
@@ -127,6 +188,36 @@
         }
 
         .ns-go:hover { background: var(--accent-dim); }
+
+        /* ── Browse mode toggle (namespace vs. date) ── */
+        .browse-toggle {
+            display: flex;
+            border-bottom: 1px solid var(--border);
+            flex-shrink: 0;
+        }
+
+        .browse-toggle-btn {
+            flex: 1;
+            padding: 7px 0;
+            background: none;
+            border: none;
+            font-family: var(--sans);
+            font-size: 10px;
+            font-weight: 700;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+            color: var(--text-dim);
+            cursor: pointer;
+            border-bottom: 2px solid transparent;
+            transition: all 0.12s ease;
+        }
+
+        .browse-toggle-btn:hover { color: var(--text); }
+
+        .browse-toggle-btn.active {
+            color: var(--accent);
+            border-bottom-color: var(--accent);
+        }
 
         .header-right {
             margin-left: auto;
@@ -395,6 +486,22 @@
             border-bottom-color: var(--relation);
         }
 
+        /* Relations count badge — visible without clicking the tab, so a
+           post's relations show up ambiently while browsing, matching how
+           the namespace tree itself already surfaces things at a glance. */
+        .tab-badge {
+            display: inline-block;
+            margin-left: 5px;
+            padding: 1px 5px;
+            font-size: 9px;
+            font-weight: 700;
+            border-radius: 8px;
+            background: var(--relation);
+            color: var(--bg);
+            letter-spacing: 0;
+            vertical-align: 1px;
+        }
+
         /* hash display sits in the tab strip on the right */
         .tab-strip-hash {
             margin-left: auto;
@@ -466,7 +573,7 @@
             display: none;
             flex: 1;
             flex-direction: column;
-            overflow: hidden;
+            overflow: auto;
         }
 
         .tab-panel.active {
@@ -686,31 +793,217 @@
             text-align: center;
         }
 
-        /* ── Toast ── */
-        .toast {
-            position: fixed;
-            bottom: 20px; right: 20px;
-            padding: 10px 14px;
-            background: var(--surface);
+        /* ── Map tab (relations treemap) ── */
+
+        .map-metric-tabs {
+            display: flex;
+            gap: 6px;
+            padding: 10px 12px;
+            border-bottom: 1px solid var(--border);
+        }
+
+        .map-metric-btn {
+            padding: 4px 10px;
+            border-radius: 999px;
             border: 1px solid var(--border);
-            border-left: 3px solid var(--accent);
+            background: var(--surface);
+            color: var(--text-dim);
             font-size: 11px;
+            cursor: pointer;
+            transition: all 0.1s;
+        }
+
+        .map-metric-btn:hover { border-color: var(--accent); color: var(--accent); }
+
+        .map-metric-btn.active {
+            background: rgba(51,119,170,0.12);
+            border-color: var(--accent);
+            color: var(--accent);
+            font-weight: 700;
+        }
+
+        /* Fills whatever vertical space is actually left in the flex-column
+           .tab-panel, rather than deriving height from a fraction of its own
+           width (the old padding-bottom aspect-ratio trick) — on a wide
+           panel that could produce a box taller than the viewport, and with
+           .tab-panel clipping overflow there was no way to scroll to the
+           rest of it. min-height keeps it usable if the window is short. */
+        .map-treemap-wrap {
+            position: relative;
+            width: 100%;
+            flex: 1;
+            min-height: 320px;
+        }
+
+        .map-treemap {
+            position: absolute;
+            inset: 0;
+            margin: 12px;
+        }
+
+        .map-tile {
+            position: absolute;
+            box-sizing: border-box;
+            border: 1px solid var(--bg);
+            padding: 6px 8px;
+            overflow: hidden;
+            cursor: pointer;
+            background: var(--surface);
+            transition: filter 0.1s;
+            display: flex;
+            flex-direction: column;
+            justify-content: flex-end;
+        }
+
+        .map-tile:hover { filter: brightness(1.08); }
+
+        /* Tinted fill (not just the border) so a correctly-sized tile is
+           actually visible against the page background — --surface alone
+           is only a few shades off --bg and reads as blank space. */
+        .map-tile.map-tile-out {
+            border-left: 3px solid var(--relation);
+            background: rgba(153, 102, 34, 0.10);
+        }
+        .map-tile.map-tile-in {
+            border-left: 3px solid var(--accent);
+            background: rgba(51, 119, 170, 0.10);
+        }
+
+        .map-tile-rel {
+            font-size: 9px;
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+            color: var(--text-muted);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .map-tile-label {
+            font-size: 12px;
             color: var(--text);
-            opacity: 0;
-            transform: translateY(6px);
-            transition: all 0.2s ease;
-            pointer-events: none;
-            z-index: 100;
-            max-width: 320px;
-            word-break: break-all;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
         }
-        .toast.show {
-            opacity: 1;
-            transform: translateY(0);
+
+        .map-empty {
+            padding: 24px 16px;
+            font-size: 11px;
+            color: var(--text-muted);
+            text-align: center;
         }
-        .toast.error {
-            border-left-color: var(--danger);
+
+        /* ── Collection builder ──
+           A mode, not a per-object tab: building a Collection means
+           composing several existing objects into a new one, so it
+           replaces the whole tab-strip/editor/relations area rather than
+           sitting alongside them as a property of whatever's currently
+           open (which is what the Editor/Relations tabs both are). */
+        .collection-builder {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+            background: var(--bg);
         }
+
+        .cb-header {
+            padding: 8px 16px;
+            border-bottom: 1px solid var(--border);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            background: var(--surface);
+            flex-shrink: 0;
+        }
+
+        .cb-title {
+            font-size: 10px;
+            font-weight: 700;
+            letter-spacing: 0.12em;
+            text-transform: uppercase;
+            color: var(--collection);
+        }
+
+        .cb-add-row {
+            padding: 16px;
+            border-bottom: 1px solid var(--border);
+            background: var(--surface);
+            flex-shrink: 0;
+        }
+
+        .cb-add-row .rel-ac-input:focus { border-color: var(--collection); }
+
+        .cb-members {
+            flex: 1;
+            overflow-y: auto;
+            padding: 8px 0;
+        }
+
+        .cb-member-row {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 7px 16px;
+            font-size: 11px;
+            border-left: 2px solid transparent;
+        }
+
+        .cb-member-row:hover {
+            background: rgba(34,119,187,0.05);
+            border-left-color: var(--collection);
+        }
+
+        .cb-member-index {
+            color: var(--text-muted);
+            font-size: 10px;
+            width: 18px;
+            flex-shrink: 0;
+            text-align: right;
+        }
+
+        .cb-member-label {
+            flex: 1;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            color: var(--text);
+        }
+
+        .cb-member-btns {
+            display: flex;
+            gap: 4px;
+            flex-shrink: 0;
+        }
+
+        .cb-member-btn {
+            background: transparent;
+            border: 1px solid var(--border);
+            color: var(--text-dim);
+            font-size: 10px;
+            padding: 2px 6px;
+            cursor: pointer;
+        }
+
+        .cb-member-btn:hover:not(:disabled) { border-color: var(--collection); color: var(--collection); }
+        .cb-member-btn:disabled { opacity: 0.3; cursor: not-allowed; }
+
+        .cb-actions {
+            padding: 12px 16px;
+            border-top: 1px solid var(--border);
+            background: var(--surface);
+            flex-shrink: 0;
+        }
+
+        .btn-collection {
+            background: transparent;
+            border: 1px solid var(--border);
+            color: var(--text-dim);
+        }
+
+        .btn-collection:hover:not(:disabled) { border-color: var(--collection); color: var(--collection); }
+        .btn-collection:disabled { opacity: 0.4; cursor: not-allowed; }
 
         /* ── Login overlay ── */
         .login-overlay {
@@ -790,6 +1083,8 @@
 
         .btn-logout:hover { border-color: var(--danger); color: var(--danger); }
     </style>
+    <link rel="stylesheet" href="toast.css">
+    <script src="toast.js"></script>
 </head>
 <body>
 
@@ -810,19 +1105,22 @@
     <h1>Hatcheck</h1>
     <div class="header-right">
         <button class="btn btn-ghost" onclick="newObject()" title="New object in current namespace">+ New</button>
+        <button class="btn btn-ghost" onclick="newCollection()" title="Build a new collection from existing objects">+ New Collection</button>
         <button class="btn btn-ghost" onclick="triggerImport()" title="Import a shared archive">↓ Import</button>
         <input type="file" id="import-file-input" accept=".tar.gz,.gz" style="display:none" onchange="handleImportFile(this)">
+        <button class="btn btn-ghost" id="export-btn" onclick="exportNamespace()" disabled title="Export the current namespace">↑ Export</button>
         <div class="status">
             <div class="status-dot"></div>
             <span id="status-text">ready</span>
         </div>
+        <button class="btn btn-ghost" id="notebook-link-btn" onclick="openNotebook()" style="display:none" title="Open the Notebook app (Deep)">Notebook &rarr;</button>
         <button class="btn-logout" id="logout-btn" onclick="logout()" style="display:none">Sign out</button>
     </div>
 </header>
 
 <div class="workspace">
     <div class="panel-left" id="panel-left">
-        <div class="ns-input-wrap">
+        <div class="ns-input-wrap" id="ns-input-wrap">
             <span class="ns-label">ns</span>
             <input class="ns-input" id="ns-input" type="text" placeholder="namespace"
                    autocomplete="off"
@@ -831,6 +1129,11 @@
                    onblur="onNsBlur()">
             <div class="ns-dropdown" id="ns-dropdown"></div>
             <button class="ns-go" onclick="loadNamespace()">Go</button>
+        </div>
+        <div class="ns-recent" id="ns-recent"></div>
+        <div class="browse-toggle">
+            <button class="browse-toggle-btn active" id="browse-toggle-namespace" onclick="setBrowseMode('namespace')">By namespace</button>
+            <button class="browse-toggle-btn" id="browse-toggle-date" onclick="setBrowseMode('date')">By date</button>
         </div>
         <div class="panel-header">
             <span class="panel-label" id="panel-title">Names</span>
@@ -851,15 +1154,17 @@
         <!-- Tab strip replaces the old editor-header hash display -->
         <div class="tab-strip" id="tab-strip">
             <button class="tab-btn active" id="tab-editor-btn" onclick="switchTab('editor')">Editor</button>
-            <button class="tab-btn tab-relation" id="tab-relation-btn" onclick="switchTab('relations')" disabled>Relations</button>
+            <button class="tab-btn tab-relation" id="tab-relation-btn" onclick="switchTab('relations')" disabled>Relations<span class="tab-badge" id="rel-tab-badge" style="display:none"></span></button>
+            <button class="tab-btn tab-map" id="tab-map-btn" onclick="switchTab('map')" disabled>Map</button>
             <div class="tab-strip-hash">
                 <span id="current-hash">—</span>
             </div>
         </div>
 
-        <!-- Editor header: share + save always visible above tab panels -->
+        <!-- Save always visible above tab panels. Export lives in the top
+             toolbar now (see header), since it exports the whole current
+             namespace rather than just the document open here. -->
         <div class="editor-header" id="editor-header">
-            <button class="btn btn-ghost" id="share-btn" onclick="shareDocument()" disabled title="Share this document">↑ Share</button>
             <button class="btn btn-primary" id="save-btn" onclick="saveContent()" disabled>Save</button>
         </div>
 
@@ -939,6 +1244,51 @@
                 </div>
             </div>
 
+            <!-- Map tab: a treemap of this object's direct relations (both
+                 outgoing and incoming, mixed together — direction is shown
+                 per-tile rather than as separate regions), tile size driven
+                 by whichever metric is selected. Always one level deep —
+                 clicking a tile navigates to that object via the normal
+                 navigateToHash() path, which re-renders the treemap
+                 centered on the new object rather than nesting deeper. -->
+            <div class="tab-panel" id="panel-map">
+                <div class="map-metric-tabs">
+                    <button class="map-metric-btn active" id="map-metric-fanout" onclick="setMapMetric('fanout')">Fan-out</button>
+                    <button class="map-metric-btn" id="map-metric-recency" onclick="setMapMetric('recency')">Recency</button>
+                    <button class="map-metric-btn" id="map-metric-tags" onclick="setMapMetric('tags')">Tag overlap</button>
+                </div>
+                <div class="map-treemap-wrap">
+                    <div class="map-treemap" id="map-treemap"></div>
+                    <div class="map-empty" id="map-empty" style="display:none">No relations for this object.</div>
+                </div>
+            </div>
+
+        </div>
+
+        <!-- Collection builder — a mode entered via the "+ New Collection"
+             header button, not a tab; replaces tab-strip/editor/relations
+             entirely while active. See newCollection()/cancelCollectionBuilder(). -->
+        <div class="collection-builder" id="collection-builder-view" style="display:none">
+            <div class="cb-header">
+                <div class="cb-title">New collection</div>
+                <button class="btn btn-ghost" onclick="cancelCollectionBuilder()">Cancel</button>
+            </div>
+            <div class="cb-add-row">
+                <div class="rel-ac-wrap">
+                    <input class="rel-ac-input" id="cb-add-input" type="text" placeholder="search objects to add…"
+                           autocomplete="off"
+                           oninput="onCbAddInput(this.value)"
+                           onfocus="onCbAddFocus()"
+                           onblur="onCbAddBlur()">
+                    <div class="rel-ac-dropdown" id="cb-add-dropdown"></div>
+                </div>
+            </div>
+            <div class="cb-members" id="cb-members">
+                <div class="empty-state">No members yet — search above to add objects.</div>
+            </div>
+            <div class="cb-actions">
+                <button class="btn btn-collection" id="cb-create-btn" onclick="createCollection()" disabled>Create collection</button>
+            </div>
         </div>
     </div>
 </div>
@@ -965,6 +1315,25 @@ function updateAuthUI() {
     const loggedIn = !!sessionJWT;
     document.getElementById('login-overlay').classList.toggle('hidden', loggedIn);
     document.getElementById('logout-btn').style.display = loggedIn ? '' : 'none';
+    document.getElementById('notebook-link-btn').style.display = loggedIn ? '' : 'none';
+}
+
+// Deep (the Notebook app) runs on its own origin, so sessionStorage set
+// here isn't visible there — this hands off the already-obtained session
+// JWT and capability token as query params. Deep reads them once on load
+// and stores them in its own origin's sessionStorage; Hatcheck's own auth
+// code is untouched by this.
+// Deep is assumed to run on the same host as this page, on its default
+// port (8091), so the link works whether Hatcheck is opened as localhost or
+// by hostname/IP from another machine.
+const DEEP_URL = `${location.protocol}//${location.hostname}:8091`;
+function openNotebook() {
+    if (!sessionJWT) return;
+    const params = new URLSearchParams({
+        session_jwt: sessionJWT,
+        capability_token: browseCapToken,
+    });
+    window.location.href = `${DEEP_URL}/ui/notebook.html?${params.toString()}`;
 }
 
 // apiFetch wraps fetch() to inject auth headers on every request.
@@ -983,17 +1352,14 @@ async function apiFetch(url, options = {}) {
     }
     const res = await fetch(url, { ...options, headers });
     if (res.status === 401) {
-        // Only treat 401 as session expiry on auth endpoints.
-        // Data/capability endpoints should return 403 for missing capabilities,
-        // but guard here in case the server conflates the two.
-        if (url.includes('/auth/')) {
-            clearAuth();
-            showToast('Session expired', 'Please sign in again.', true);
-            throw new Error('Session expired');
-        }
-        // Non-auth 401 — likely a capability issue. Don't wipe the session.
-        showToast('Access denied', 'You may not have a capability for this object.', true);
-        throw new Error('Access denied');
+        // The server returns 401 only for a missing, malformed or expired
+        // session (see RequireAuth). Missing or insufficient capabilities are
+        // 403. So any 401 means the stored session is no longer good: clear it
+        // so the login overlay comes back instead of leaving a stale JWT in
+        // sessionStorage that makes every later call fail.
+        clearAuth();
+        showToast('Session expired', 'Please sign in again.', true);
+        throw new Error('Session expired');
     }
     return res;
 }
@@ -1056,11 +1422,10 @@ async function sendMagicLink() {
 // as query parameters after authenticating the Stytch token.
 async function handleMagicLinkCallback() {
     const params = new URLSearchParams(window.location.search);
-    console.log('callback params:', window.location.search);  // add this
-    const jwt     = params.get('session_jwt');
-    const uid     = params.get('user_id');
-    const email   = params.get('email');
-    const readCap = params.get('read_cap');
+    const jwt       = params.get('session_jwt');
+    const uid       = params.get('user_id');
+    const email     = params.get('email');
+    const readCap   = params.get('read_cap');
     if (!jwt) return;
 
     // Clean the parameters from the URL without a page reload.
@@ -1078,6 +1443,16 @@ async function handleMagicLinkCallback() {
         sessionStorage.setItem('browse_cap_token', browseCapToken);
     }
 
+    // Start in a namespace named for the user ID, but only if we don't
+    // already have one active — a fresh login shouldn't clobber a namespace
+    // the user was already mid-session on (e.g. a page reload that happens
+    // to still carry stale callback params). This is purely a client-side
+    // convenience; nothing server-side knows or enforces it.
+    if (uid && !namespace) {
+        namespace = uid;
+        sessionStorage.setItem('namespace', namespace);
+    }
+
     updateAuthUI();
     showToast('Signed in', email || uid);
 }
@@ -1086,7 +1461,20 @@ async function handleMagicLinkCallback() {
 // elements it references don't exist yet when the script first executes.
 document.addEventListener('DOMContentLoaded', () => {
     handleMagicLinkCallback().then(updateAuthUI);
-    if (namespace) document.getElementById('ns-input').value = namespace;
+    // handleMagicLinkCallback is async but has no awaits in its body, so
+    // by the time the call above returns, sessionJWT/browseCapToken/
+    // namespace are already updated synchronously — safe to read here.
+    if (namespace) {
+        document.getElementById('ns-input').value = namespace;
+        loadNamespace();
+    }
+    renderRecentNamespaces();
+
+    // Chrome remembers values typed into this field across page loads and
+    // offers them as a native suggestion list, ignoring autocomplete="off".
+    // A name that changes every load gives it nothing to match against, so
+    // there's nothing for it to accumulate or offer.
+    document.getElementById('ns-input').name = 'ns-' + Math.random().toString(36).slice(2);
 });
 
 // Load capability for a specific hash from sessionStorage.
@@ -1125,6 +1513,11 @@ let relToSelected   = -1;   // keyboard selection index in to-object dropdown
 let relToHash       = null; // hash of chosen "to" object
 let relToLabel      = null; // label of chosen "to" object
 let allNamesFlat    = [];   // [{label, hash}] across all namespaces for object search
+let namespaceCache  = {};   // namespace -> nameList, for every namespace loaded this session
+                             // ("workspace" of namespaces visited so far, not the whole server)
+let namesByHash      = {};  // hash -> {label, kind, namespace}, merged from namespaceCache in
+                             // renderNameList() — lets collection members resolve to a name
+                             // even when it lives in a namespace other than the current one.
 
 // ── Draggable divider ──
 const divider   = document.getElementById('divider');
@@ -1152,6 +1545,63 @@ document.addEventListener('mouseup', () => {
     document.body.style.cursor = '';
     document.body.style.userSelect = '';
 });
+
+// ── Recent namespaces (quick-switch pills) ──
+// Persisted in localStorage (unlike the *current* namespace, which lives in
+// sessionStorage) so your recent list survives across logins/tabs. This is
+// deliberately just "namespaces you've visited", not an ownership concept —
+// Hatcheck has no notion of namespace ownership, so this is purely a
+// client-side convenience for jumping back to places you've been.
+const RECENT_NS_KEY = 'hatcheck-recent-namespaces';
+const RECENT_NS_MAX = 8;
+
+function loadRecentNamespaces() {
+    try {
+        const list = JSON.parse(localStorage.getItem(RECENT_NS_KEY));
+        return Array.isArray(list) ? list : [];
+    } catch (e) {
+        return [];
+    }
+}
+
+function saveRecentNamespaces(list) {
+    try {
+        localStorage.setItem(RECENT_NS_KEY, JSON.stringify(list));
+    } catch (e) {}
+}
+
+// Called after a namespace successfully loads — moves it to the front of
+// the recent list (deduping), trims to RECENT_NS_MAX, and re-renders.
+function addRecentNamespace(ns) {
+    let list = loadRecentNamespaces().filter(n => n !== ns);
+    list.unshift(ns);
+    if (list.length > RECENT_NS_MAX) list = list.slice(0, RECENT_NS_MAX);
+    saveRecentNamespaces(list);
+    renderRecentNamespaces();
+}
+
+function removeRecentNamespace(ns, event) {
+    event.stopPropagation(); // don't also trigger the pill's own switch-to click
+    saveRecentNamespaces(loadRecentNamespaces().filter(n => n !== ns));
+    renderRecentNamespaces();
+}
+
+function switchToNamespace(ns) {
+    document.getElementById('ns-input').value = ns;
+    loadNamespace();
+}
+
+function renderRecentNamespaces() {
+    const el = document.getElementById('ns-recent');
+    const list = loadRecentNamespaces();
+
+    el.innerHTML = list.map(ns => `
+        <span class="ns-pill ${ns === namespace ? 'active' : ''}" onclick="switchToNamespace('${escAttr(ns)}')" title="Switch to ${escHtml(ns)}">
+            <span class="ns-pill-label">${escHtml(ns)}</span>
+            <span class="ns-pill-remove" onclick="removeRecentNamespace('${escAttr(ns)}', event)" title="Remove from recent">×</span>
+        </span>
+    `).join('');
+}
 
 // ── Namespace autocomplete ──
 let allNamespaces = [];
@@ -1216,6 +1666,7 @@ async function loadNamespace() {
     currentHash  = null;
     currentLabel = null;
     editorDirty  = false;
+    document.getElementById('export-btn').disabled = true;
     renderBreadcrumb();
     renderEditor(null, null);
 
@@ -1224,9 +1675,22 @@ async function loadNamespace() {
         if (!res.ok) throw new Error('Failed to load namespace');
         nameList = await res.json();
         renderNameList();
+        document.getElementById('export-btn').disabled = false;
+        addRecentNamespace(namespace);
     } catch (err) {
         showToast('Error', err.message, true);
     }
+}
+
+// Icon shown per name-list entry, based on the kind field /names now
+// returns (see server's KindIndex — determined from the log entry that
+// created the hash, not by fetching and parsing content). Falls back to
+// the plain document icon for 'stash' and for anything unrecognized
+// (older data written before this existed won't have a kind yet).
+function iconForKind(kind) {
+    if (kind === 'collection') return { cls: 'icon-collection', glyph: '▤' };
+    if (kind === 'relation')   return { cls: 'icon-relation',   glyph: '→' };
+    return { cls: 'icon-name', glyph: '▸' };
 }
 
 function renderNameList() {
@@ -1234,18 +1698,150 @@ function renderNameList() {
     document.getElementById('panel-count').textContent = nameList.length;
     document.getElementById('panel-title').textContent = 'Names';
 
+    // Cache this namespace's names, then rebuild the merged hash -> name
+    // lookup across every namespace visited this session (the "workspace"),
+    // used by renderCollectionPanel. Current namespace is merged in last so
+    // it wins on hash collisions — if the same hash happens to be named in
+    // both the current and another namespace, prefer the local one.
+    namespaceCache[namespace] = nameList;
+    namesByHash = {};
+    for (const ns of Object.keys(namespaceCache)) {
+        if (ns === namespace) continue;
+        for (const n of namespaceCache[ns]) {
+            namesByHash[n.hash] = { label: n.label, kind: n.kind, namespace: ns };
+        }
+    }
+    for (const n of nameList) {
+        namesByHash[n.hash] = { label: n.label, kind: n.kind, namespace: namespace };
+    }
+
     if (!nameList || nameList.length === 0) {
         tree.innerHTML = '<div class="empty-state">No names in this namespace.</div>';
         return;
     }
 
-    tree.innerHTML = nameList.map(n => `
+    tree.innerHTML = nameList.map(n => {
+        const icon = iconForKind(n.kind);
+        return `
         <div class="tree-item ${n.hash === currentHash ? 'active' : ''}"
              onclick="selectName('${n.label}', '${n.hash}')">
-            <span class="tree-icon icon-name">▸</span>
+            <span class="tree-icon ${icon.cls}">${icon.glyph}</span>
             <span class="tree-label">${n.label}</span>
         </div>
+    `;
+    }).join('');
+}
+
+// ── Browse by date ──
+// A second way into content, alongside namespace/name browsing. Content is
+// otherwise only reachable via a Name or by already knowing its hash — this
+// surfaces everything ever stashed, grouped by the day it was stashed,
+// which also catches content that was never given a Name at all.
+let browseMode   = 'namespace'; // 'namespace' | 'date'
+let allDates     = [];
+let datesLoaded  = false;       // cached like allTags — dates only change on new stashes
+let selectedDate = null;
+let dateHashes   = [];
+
+function setBrowseMode(mode) {
+    // No early return on mode === browseMode: clicking the already-active
+    // tab is the reset affordance back to that mode's top-level view after
+    // descending into a collection overwrote #tree (the same thing already
+    // happens in namespace mode — this mirrors it for date mode).
+    browseMode = mode;
+    document.getElementById('browse-toggle-namespace').classList.toggle('active', mode === 'namespace');
+    document.getElementById('browse-toggle-date').classList.toggle('active', mode === 'date');
+    document.getElementById('ns-input-wrap').style.display = mode === 'namespace' ? '' : 'none';
+
+    if (mode === 'namespace') {
+        document.getElementById('panel-title').textContent = 'Names';
+        if (namespace) {
+            renderNameList();
+        } else {
+            document.getElementById('panel-count').textContent = '—';
+            document.getElementById('tree').innerHTML = '<div class="empty-state">Enter a namespace<br>and click Go.</div>';
+        }
+    } else {
+        selectedDate = null;
+        loadDatesList();
+    }
+}
+
+async function loadDatesList() {
+    if (!datesLoaded) {
+        try {
+            const res = await apiFetch(`${API}/dates`);
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            allDates = await res.json();
+            datesLoaded = true;
+        } catch (err) {
+            showToast('Error', 'Failed to load dates', true);
+            return;
+        }
+    }
+    renderDatesList();
+}
+
+function renderDatesList() {
+    selectedDate = null;
+    const tree = document.getElementById('tree');
+    document.getElementById('panel-title').textContent = 'Dates';
+    document.getElementById('panel-count').textContent = allDates.length;
+
+    if (!allDates.length) {
+        tree.innerHTML = '<div class="empty-state">Nothing stashed yet.</div>';
+        return;
+    }
+
+    // allDates is already sorted most-recent-first by the server.
+    tree.innerHTML = allDates.map(date => `
+        <div class="tree-item" onclick="selectDate('${escAttr(date)}')">
+            <span class="tree-icon icon-name">▸</span>
+            <span class="tree-label">${escHtml(date)}</span>
+        </div>
     `).join('');
+}
+
+async function selectDate(date) {
+    selectedDate = date;
+    document.getElementById('panel-title').textContent = date;
+
+    try {
+        const res = await apiFetch(`${API}/query?index=date&key=${encodeURIComponent(date)}`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        dateHashes = await res.json();
+        renderDateHashList();
+    } catch (err) {
+        showToast('Error', 'Failed to load that date', true);
+    }
+}
+
+function renderDateHashList() {
+    const tree = document.getElementById('tree');
+    document.getElementById('panel-count').textContent = dateHashes.length;
+
+    let html = `
+        <div class="tree-item" onclick="renderDatesList()">
+            <span class="tree-icon icon-name">‹</span>
+            <span class="tree-label">All dates</span>
+        </div>
+    `;
+
+    if (!dateHashes.length) {
+        html += '<div class="empty-state">Nothing stashed on this date.</div>';
+    } else {
+        // These hashes may or may not have a Name anywhere — navigateToHash
+        // already handles both cases (looks up a Name if one exists in the
+        // current namespace, otherwise descends directly by hash).
+        html += dateHashes.map(hash => `
+            <div class="tree-item ${hash === currentHash ? 'active' : ''}" onclick="navigateToHash('${escAttr(hash)}')">
+                <span class="tree-icon icon-object">·</span>
+                <span class="tree-label">${escHtml(hash.slice(0, 12))}…</span>
+            </div>
+        `).join('');
+    }
+
+    tree.innerHTML = html;
 }
 
 // ── Navigation ──
@@ -1305,13 +1901,28 @@ function renderCollectionPanel(members, collectionHash) {
 
     pathStack[pathStack.length - 1].members = members;
 
-    tree.innerHTML = members.map((hash, i) => `
+    // Members are anonymous CAS objects, identified only by hash — but many
+    // will also have a Name pointing at them somewhere in the workspace of
+    // namespaces visited this session (loaded into namesByHash). Show that
+    // name when we have it, tagging it with its source namespace if that
+    // differs from the one currently being browsed, so "named elsewhere" is
+    // visually distinct from "named locally". Falls back to a shortened
+    // hash when no name is known at all. The full hash is always available
+    // via the title attribute.
+    tree.innerHTML = members.map((hash, i) => {
+        const known = namesByHash[hash];
+        const icon = known ? iconForKind(known.kind) : { cls: 'icon-object', glyph: '·' };
+        const display = known
+            ? (known.namespace === namespace ? known.label : `${known.label} (${known.namespace})`)
+            : hash.slice(0, 8) + '…';
+        return `
         <div class="tree-item ${hash === currentHash ? 'active' : ''}"
-             onclick="selectMember(${i}, '${hash}')">
-            <span class="tree-icon icon-object">·</span>
-            <span class="tree-label">${hash}</span>
+             onclick="selectMember(${i}, '${hash}')" title="${hash}">
+            <span class="tree-icon ${icon.cls}">${icon.glyph}</span>
+            <span class="tree-label">${display}</span>
         </div>
-    `).join('');
+    `;
+    }).join('');
 }
 
 async function selectMember(index, hash) {
@@ -1348,8 +1959,10 @@ function switchTab(tab) {
 
     document.getElementById('tab-editor-btn').classList.toggle('active', tab === 'editor');
     document.getElementById('tab-relation-btn').classList.toggle('active', tab === 'relations');
+    document.getElementById('tab-map-btn').classList.toggle('active', tab === 'map');
     document.getElementById('panel-editor').classList.toggle('active', tab === 'editor');
     document.getElementById('panel-relations').classList.toggle('active', tab === 'relations');
+    document.getElementById('panel-map').classList.toggle('active', tab === 'map');
 
     // Save/share only meaningful in editor tab.
     const editorHeader = document.getElementById('editor-header');
@@ -1358,6 +1971,9 @@ function switchTab(tab) {
     if (tab === 'relations' && currentHash) {
         loadRelationsPanel(currentHash);
     }
+    if (tab === 'map' && currentHash) {
+        loadMapPanel(currentHash);
+    }
 }
 
 // ── Editor ──
@@ -1365,7 +1981,6 @@ function renderEditor(hash, content, readOnly = false) {
     currentHash = hash;
     const editor   = document.getElementById('editor');
     const saveBtn  = document.getElementById('save-btn');
-    const shareBtn = document.getElementById('share-btn');
     const hashEl   = document.getElementById('current-hash');
     const relTab   = document.getElementById('tab-relation-btn');
 
@@ -1376,16 +1991,31 @@ function renderEditor(hash, content, readOnly = false) {
         : 'Write something here…\n\nUse #hashtags to tag objects for discovery.';
 
     saveBtn.disabled  = readOnly || (!hash && pathStack.length === 0);
-    shareBtn.disabled = !currentLabel;
     hashEl.textContent = hash ? hash : '—';
     editorDirty = false;
 
-    // Enable Relations tab only when a hash is loaded.
+    // Enable Relations/Map tabs only when a hash is loaded.
     relTab.disabled = !hash;
+    document.getElementById('tab-map-btn').disabled = !hash;
 
-    // If relations tab is currently active and we navigated to a new hash, refresh.
-    if (currentTab === 'relations' && hash) {
+    // Always fetch relations when a document opens, regardless of which
+    // tab is active — this is what makes the count badge on the tab
+    // itself show up ambiently while browsing, instead of only appearing
+    // after clicking into the Relations tab for that specific post.
+    if (hash) {
         loadRelationsPanel(hash);
+    } else {
+        document.getElementById('rel-tab-badge').style.display = 'none';
+    }
+
+    // Unlike Relations, the Map tab has no ambient badge to keep fresh —
+    // there's nothing useful to show about it when it isn't the active
+    // tab, so only reload it if it's actually what's currently visible.
+    // (Selecting the Map tab itself, via switchTab(), covers the case of
+    // switching to it while already sitting on a hash; this covers
+    // navigating to a *different* hash while the Map tab is already open.)
+    if (hash && currentTab === 'map') {
+        loadMapPanel(hash);
     }
 
     // Update rel-from display.
@@ -1415,8 +2045,19 @@ async function loadRelationsPanel(hash) {
         const res = await apiFetch(`${API}/relations?hash=${hash}`);
         if (!res.ok) throw new Error('Failed to load relations');
         const data = await res.json();
-        renderRelList(data.outgoing || [], data.incoming || []);
-        renderTreeRelations(hash, data.outgoing || [], data.incoming || []);
+        const outgoing = data.outgoing || [];
+        const incoming = data.incoming || [];
+        renderRelList(outgoing, incoming);
+        renderTreeRelations(hash, outgoing, incoming);
+
+        const badge = document.getElementById('rel-tab-badge');
+        const total = outgoing.length + incoming.length;
+        if (total > 0) {
+            badge.textContent = total;
+            badge.style.display = '';
+        } else {
+            badge.style.display = 'none';
+        }
     } catch(err) {
         showToast('Error', err.message, true);
     }
@@ -1498,6 +2139,261 @@ function renderTreeRelations(hash, outgoing, incoming) {
 
     html += '</div>';
     tree.insertAdjacentHTML('beforeend', html);
+}
+
+// ── Map tab (relations treemap) ──
+//
+// Shows the current object's direct relations (outgoing and incoming
+// mixed into one set of tiles) as a treemap, tile area driven by whichever
+// metric is selected. Always one level deep: clicking a tile calls
+// navigateToHash(), the same path the inline tree relation links use,
+// which re-renders the whole app centered on that object — including,
+// since renderEditor() checks currentTab, reloading this treemap centered
+// on the new object. There's no separate "map-local" navigation state to
+// keep in sync with the rest of the app.
+
+let mapMetric = 'fanout'; // 'fanout' | 'recency' | 'tags'
+let mapTiles  = [];       // cached per-neighbor data for the current center, so switching
+                          // metrics re-renders instantly without re-fetching anything
+
+// Per-hash caches for object-meta (tags/created) and neighbor fan-out counts.
+// Safe to cache tags/created indefinitely — Hatcheck's CAS objects are
+// immutable, so a given hash's own metadata never changes after creation.
+// Fan-out is a derived display metric, not something that determines which
+// tiles exist, so a small staleness window there is an acceptable trade for
+// cutting Map's request volume: the old code fired 2 requests per neighbor
+// on every single click, all concurrently via Promise.all, which was enough
+// to blow through the Read rate-limit pool's burst by the very next click —
+// especially revisiting a center or a neighbor already seen this session.
+const objectMetaCache = {}; // hash -> { tags, created }
+const fanOutCache      = {}; // hash -> number
+
+async function getObjectMeta(hash) {
+    if (objectMetaCache[hash]) return objectMetaCache[hash];
+    const res = await apiFetch(`${API}/object-meta?hash=${hash}`);
+    const meta = res.ok ? await res.json() : { tags: [], created: null };
+    objectMetaCache[hash] = meta;
+    return meta;
+}
+
+async function getFanOut(hash) {
+    if (fanOutCache[hash] !== undefined) return fanOutCache[hash];
+    const res = await apiFetch(`${API}/relations?hash=${hash}`);
+    const rel = res.ok ? await res.json() : { outgoing: [], incoming: [] };
+    const fanOut = (rel.outgoing || []).length + (rel.incoming || []).length;
+    fanOutCache[hash] = fanOut;
+    return fanOut;
+}
+
+async function loadMapPanel(hash) {
+    if (!hash) return;
+
+    const treemapEl = document.getElementById('map-treemap');
+    const emptyEl    = document.getElementById('map-empty');
+
+    try {
+        // The center's own relations always need a fresh fetch — this is
+        // what determines the tile set, and could have changed since any
+        // cached view (e.g. a new relation added elsewhere this session).
+        const relRes = await apiFetch(`${API}/relations?hash=${hash}`);
+        if (!relRes.ok) throw new Error('Failed to load relations');
+        const { outgoing, incoming } = await relRes.json();
+        const centerMeta = await getObjectMeta(hash);
+        const centerTags = centerMeta.tags || [];
+
+        // Each relation is its own tile, even if two relations happen to
+        // point at the same neighbor hash — this mirrors the existing
+        // per-object relations list, which also doesn't dedupe by neighbor.
+        const edges = [
+            ...outgoing.map(r => ({ neighborHash: r.to,   rel: r.rel, direction: 'out' })),
+            ...incoming.map(r => ({ neighborHash: r.from, rel: r.rel, direction: 'in'  })),
+        ];
+
+        if (edges.length === 0) {
+            mapTiles = [];
+            treemapEl.innerHTML = '';
+            emptyEl.style.display = '';
+            return;
+        }
+        emptyEl.style.display = 'none';
+
+        // One meta+fan-out lookup per unique neighbor, not per edge — and
+        // now short-circuited to zero network calls for any neighbor whose
+        // data is already cached from an earlier Map view this session.
+        const neighborHashes = [...new Set(edges.map(e => e.neighborHash))];
+        const neighborData = {};
+        await Promise.all(neighborHashes.map(async (nh) => {
+            const [nMeta, fanOut] = await Promise.all([
+                getObjectMeta(nh),
+                getFanOut(nh),
+            ]);
+            const overlap = (nMeta.tags || []).filter(t => centerTags.includes(t)).length;
+            neighborData[nh] = {
+                fanOut,
+                created: nMeta.created ? new Date(nMeta.created) : null,
+                tagOverlap: overlap,
+            };
+        }));
+
+        mapTiles = edges.map(e => {
+            const known = namesByHash[e.neighborHash];
+            const label = known ? known.label : e.neighborHash.slice(0, 8) + '…';
+            return {
+                hash: e.neighborHash,
+                rel: e.rel,
+                direction: e.direction,
+                label,
+                ...neighborData[e.neighborHash],
+            };
+        });
+
+        renderMapTreemap();
+    } catch (err) {
+        showToast('Error', err.message, true);
+    }
+}
+
+function setMapMetric(metric) {
+    mapMetric = metric;
+    ['fanout', 'recency', 'tags'].forEach(m => {
+        document.getElementById('map-metric-' + m).classList.toggle('active', m === metric);
+    });
+    renderMapTreemap();
+}
+
+// weightFor returns this tile's raw (unnormalized) size driver for the
+// currently selected metric. Every metric gets a +1 floor so a tile with
+// "nothing" for that metric (0 fan-out, 0 tag overlap) still renders at a
+// small but visible size rather than collapsing to zero area.
+function weightFor(tile, metric, recencyRange) {
+    if (metric === 'fanout') return tile.fanOut + 1;
+    if (metric === 'tags') return tile.tagOverlap + 1;
+    if (metric === 'recency') {
+        if (!tile.created || !recencyRange || recencyRange.span <= 0) return 1;
+        // Normalize within this neighbor set specifically — raw epoch
+        // timestamps are all so close together (relative to their own
+        // magnitude) that tile sizes would look nearly identical otherwise.
+        const age = tile.created.getTime() - recencyRange.min;
+        return (age / recencyRange.span) * 9 + 1; // scale to roughly 1..10
+    }
+    return 1;
+}
+
+function renderMapTreemap() {
+    const treemapEl = document.getElementById('map-treemap');
+    if (mapTiles.length === 0) return;
+
+    let recencyRange = null;
+    if (mapMetric === 'recency') {
+        const times = mapTiles.filter(t => t.created).map(t => t.created.getTime());
+        if (times.length > 0) {
+            const min = Math.min(...times), max = Math.max(...times);
+            recencyRange = { min, span: max - min };
+        }
+    }
+
+    const weights = mapTiles.map(t => weightFor(t, mapMetric, recencyRange));
+    const rects = computeTreemapLayout(weights, 1000, 1000); // logical unit space; positioned as %
+
+    treemapEl.innerHTML = mapTiles.map((tile, i) => {
+        const r = rects[i];
+        if (!r) return '';
+        const style = `left:${r.x / 10}%; top:${r.y / 10}%; width:${r.w / 10}%; height:${r.h / 10}%;`;
+        // Smaller tiles get smaller, less verbose labels — a tile a few
+        // percent of the total area can't usefully show both the relation
+        // type and a long title.
+        const area = r.w * r.h;
+        const fontSize = Math.max(10, Math.min(14, 10 + area / 20000));
+        return `
+            <div class="map-tile map-tile-${tile.direction}" style="${style} font-size:${fontSize}px"
+                 onclick="navigateToHash('${escAttr(tile.hash)}')"
+                 title="${tile.direction === 'out' ? '→' : '←'} ${escHtml(tile.rel)} ${escHtml(tile.label)}">
+                <div class="map-tile-rel">${tile.direction === 'out' ? '→' : '←'} ${escHtml(tile.rel)}</div>
+                <div class="map-tile-label">${escHtml(tile.label)}</div>
+            </div>
+        `;
+    }).join('');
+}
+
+// computeTreemapLayout implements the "squarified" treemap algorithm
+// (Bruls, Huizing & van Wijk, 1999) for a flat (non-hierarchical) list of
+// weights, laying them out to fill a containerW x containerH rectangle
+// while keeping individual tiles as close to square as the weights allow
+// (rather than, say, one degenerate sliver per item). Returns an array of
+// {x, y, w, h} in the same order as weights.
+function computeTreemapLayout(weights, containerW, containerH) {
+    const total = weights.reduce((a, b) => a + b, 0);
+    if (total <= 0 || weights.length === 0) return [];
+
+    const totalArea = containerW * containerH;
+    const items = weights.map((w, i) => ({ area: (w / total) * totalArea, i }));
+    const rects = new Array(items.length);
+
+    let x = 0, y = 0, w = containerW, h = containerH;
+    let remaining = items.slice();
+
+    function worst(row, length) {
+        const sum  = row.reduce((a, b) => a + b.area, 0);
+        const rmax = Math.max(...row.map(r => r.area));
+        const rmin = Math.min(...row.map(r => r.area));
+        const s2 = sum * sum;
+        return Math.max((length * length * rmax) / s2, s2 / (length * length * rmin));
+    }
+
+    // wide: the remaining rectangle is wider than it is tall, so the next
+    // row is cut as a *vertical* strip from the left edge (thickness =
+    // strip width, consumed from w), with items inside it stacked
+    // top-to-bottom. The opposite case cuts a horizontal strip from the
+    // top instead (thickness = strip height, consumed from h), with items
+    // stacked left-to-right. Either way, "length" is the side the row's
+    // items are laid out along — always the *shorter* side of what's left,
+    // which is what keeps tiles closer to square.
+    function layoutRow(row, length, wide) {
+        const sum = row.reduce((a, b) => a + b.area, 0);
+        const thickness = sum / length;
+        let offset = 0;
+        row.forEach(r => {
+            const itemLength = r.area / thickness;
+            if (wide) {
+                rects[r.i] = { x: x, y: y + offset, w: thickness, h: itemLength };
+            } else {
+                rects[r.i] = { x: x + offset, y: y, w: itemLength, h: thickness };
+            }
+            offset += itemLength;
+        });
+        return thickness;
+    }
+
+    while (remaining.length > 0) {
+        const wide = w >= h;
+        const length = wide ? h : w;
+        let row = [remaining[0]];
+        let i = 1;
+        while (i < remaining.length) {
+            const candidate = row.concat([remaining[i]]);
+            if (worst(candidate, length) <= worst(row, length)) {
+                row = candidate;
+                i++;
+            } else {
+                break;
+            }
+        }
+        const thickness = layoutRow(row, length, wide);
+        if (wide) {
+            x += thickness;
+            w -= thickness;
+        } else {
+            y += thickness;
+            h -= thickness;
+        }
+        remaining = remaining.slice(row.length);
+        // Degenerate guard: if the remaining rectangle has collapsed to
+        // nothing (can happen with floating-point weights summing right
+        // at the edge), stop rather than looping on a zero-size remainder.
+        if (w <= 0 || h <= 0) break;
+    }
+
+    return rects;
 }
 
 // Navigate to an object by hash — look it up in nameList first, then descend.
@@ -1722,10 +2618,15 @@ async function createRelation() {
     btn.textContent = 'Creating…';
 
     try {
-        const res = await apiFetch(
-            `${API}/relation?from=${encodeURIComponent(currentHash)}&rel=${encodeURIComponent(rel)}&to=${encodeURIComponent(relToHash)}`,
-            { method: 'POST' }
-        );
+        // relationHandler expects a JSON body — {"from":..., "rel":...,
+        // "to":...} — not query params. This previously sent from/rel/to
+        // as query params with an empty body, which always 400'd against
+        // the current server-side handler.
+        const res = await apiFetch(`${API}/relation`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ from: currentHash, rel, to: relToHash }),
+        });
         if (!res.ok) throw new Error(await res.text());
         const relData = await res.json();
         const hash = relData.hash;
@@ -1764,6 +2665,193 @@ function resetRelForm() {
     relToSelected   = -1;
     hideRelPreview();
     updateCreateBtn();
+}
+
+// ── Collection builder ──
+// Unlike Relations (a property of whatever object is currently open),
+// building a Collection means composing several existing objects into a
+// new one — there's no single "current object" it's a property of. So
+// this is a mode entered via the header button, replacing the whole
+// tab-strip/editor/relations area rather than living alongside it as a
+// third tab. Reuses the same allNamesFlat + .rel-ac-* search/dropdown
+// pattern Relations' "to" picker already established, just for adding
+// members instead of picking a relation target.
+let cbMembers = []; // ordered [{label, hash}, ...]
+
+function newCollection() {
+    if (editorDirty && !confirm('You have unsaved changes. Continue?')) return;
+
+    cbMembers = [];
+    document.getElementById('cb-add-input').value = '';
+    renderCbMembers();
+
+    document.getElementById('tab-strip').style.display = 'none';
+    document.getElementById('editor-header').style.display = 'none';
+    document.querySelector('.tab-panels').style.display = 'none';
+    document.getElementById('collection-builder-view').style.display = 'flex';
+
+    pathStack    = [];
+    currentHash  = null;
+    currentLabel = null;
+    editorDirty  = false;
+    renderBreadcrumb();
+
+    showToast('New collection', 'Search for objects above to add them, in order.');
+}
+
+function cancelCollectionBuilder() {
+    document.getElementById('collection-builder-view').style.display = 'none';
+    document.getElementById('tab-strip').style.display = '';
+    document.querySelector('.tab-panels').style.display = '';
+    switchTab('editor'); // also restores editor-header's visibility correctly
+}
+
+function onCbAddFocus() {
+    fetchAllNames().then(() => renderCbAddDropdown(document.getElementById('cb-add-input').value));
+}
+
+function onCbAddInput(val) {
+    renderCbAddDropdown(val);
+}
+
+function onCbAddBlur() {
+    setTimeout(() => {
+        document.getElementById('cb-add-dropdown').classList.remove('visible');
+    }, 150);
+}
+
+function renderCbAddDropdown(val) {
+    const dropdown = document.getElementById('cb-add-dropdown');
+    const filtered = val
+        ? allNamesFlat.filter(n => n.label.toLowerCase().includes(val.toLowerCase()))
+        : allNamesFlat;
+
+    if (filtered.length === 0) {
+        dropdown.classList.remove('visible');
+        return;
+    }
+
+    dropdown.innerHTML = filtered.map(n => `
+        <div class="rel-ac-option" onmousedown="addCbMember('${escAttr(n.label)}', '${escAttr(n.hash)}')">
+            ${escHtml(n.label)}
+        </div>
+    `).join('');
+    dropdown.classList.add('visible');
+}
+
+// Duplicates are allowed on purpose — a Collection is just a JSON array
+// of hashes, and there's no reason the same object couldn't legitimately
+// appear more than once (e.g. repeating an image).
+function addCbMember(label, hash) {
+    cbMembers.push({ label, hash });
+    document.getElementById('cb-add-input').value = '';
+    document.getElementById('cb-add-dropdown').classList.remove('visible');
+    renderCbMembers();
+}
+
+function renderCbMembers() {
+    const container = document.getElementById('cb-members');
+    const createBtn = document.getElementById('cb-create-btn');
+    createBtn.disabled = cbMembers.length === 0;
+    createBtn.textContent = cbMembers.length
+        ? `Create collection (${cbMembers.length} member${cbMembers.length !== 1 ? 's' : ''})`
+        : 'Create collection';
+
+    if (!cbMembers.length) {
+        container.innerHTML = '<div class="empty-state">No members yet — search above to add objects.</div>';
+        return;
+    }
+
+    container.innerHTML = cbMembers.map((m, i) => `
+        <div class="cb-member-row">
+            <span class="cb-member-index">${i + 1}</span>
+            <span class="cb-member-label" title="${escAttr(m.hash)}">${escHtml(m.label)}</span>
+            <div class="cb-member-btns">
+                <button class="cb-member-btn" onclick="moveCbMember(${i}, -1)" ${i === 0 ? 'disabled' : ''} title="Move up">↑</button>
+                <button class="cb-member-btn" onclick="moveCbMember(${i}, 1)" ${i === cbMembers.length - 1 ? 'disabled' : ''} title="Move down">↓</button>
+                <button class="cb-member-btn" onclick="removeCbMember(${i})" title="Remove">✕</button>
+            </div>
+        </div>
+    `).join('');
+}
+
+function moveCbMember(index, direction) {
+    const newIndex = index + direction;
+    if (newIndex < 0 || newIndex >= cbMembers.length) return;
+    [cbMembers[index], cbMembers[newIndex]] = [cbMembers[newIndex], cbMembers[index]];
+    renderCbMembers();
+}
+
+function removeCbMember(index) {
+    cbMembers.splice(index, 1);
+    renderCbMembers();
+}
+
+async function createCollection() {
+    if (!namespace) {
+        showToast('Error', 'Enter a namespace first', true);
+        return;
+    }
+    if (!cbMembers.length) return;
+
+    const btn = document.getElementById('cb-create-btn');
+    btn.disabled = true;
+    btn.textContent = 'Creating…';
+
+    try {
+        const hashes = cbMembers.map(m => m.hash);
+        const res = await apiFetch(`${API}/collection`, {
+            method: 'POST',
+            body: JSON.stringify(hashes),
+            headers: { 'Content-Type': 'application/json' }
+        });
+        if (!res.ok) throw new Error(await res.text());
+        const data = await res.json();
+        const hash = data.hash;
+
+        // Store the capability issued for this collection object — same
+        // pattern saveContent() and createRelation() already use.
+        if (data.capability) {
+            const caps = JSON.parse(sessionStorage.getItem('capabilities') || '{}');
+            caps[hash] = data.capability;
+            sessionStorage.setItem('capabilities', JSON.stringify(caps));
+            capabilityToken = JSON.stringify(data.capability);
+            sessionStorage.setItem('capability_token', capabilityToken);
+            if (!browseCapToken) {
+                browseCapToken = capabilityToken;
+                sessionStorage.setItem('browse_cap_token', browseCapToken);
+            }
+        }
+
+        const label = prompt('Enter a name for this collection:');
+        if (!label) {
+            // Same choice saveContent() makes for an unnamed save: the
+            // object exists in the CAS either way, naming it is optional.
+            showToast('Collection created', `Hash: ${hash} (not named yet)`);
+            cancelCollectionBuilder();
+            return;
+        }
+
+        const nameRes = await apiFetch(
+            `${API}/name?namespace=${encodeURIComponent(namespace)}&label=${encodeURIComponent(label)}&hash=${hash}`,
+            { method: 'POST' }
+        );
+        if (!nameRes.ok) throw new Error('Name creation failed');
+
+        const listRes = await apiFetch(`${API}/names?namespace=${encodeURIComponent(namespace)}`);
+        nameList = await listRes.json();
+
+        showToast('Collection created', `${label} (${cbMembers.length} member${cbMembers.length !== 1 ? 's' : ''})`);
+
+        cancelCollectionBuilder();
+        renderNameList();
+        await navigateToHash(hash); // land on the new collection so it's visibly confirmed, not just a toast
+
+    } catch (err) {
+        showToast('Error', err.message, true);
+        btn.disabled = false;
+        btn.textContent = `Create collection (${cbMembers.length} member${cbMembers.length !== 1 ? 's' : ''})`;
+    }
 }
 
 // ── New object ──
@@ -1897,8 +2985,18 @@ function renderBreadcrumb() {
         return;
     }
 
-    const parts = pathStack.map((frame, i) => {
-        const isLast = i === pathStack.length - 1;
+    // Intermediate frames are almost always anonymous path-copy wrapper
+    // collections (see the Path Copying architecture note) with no name of
+    // their own, so a deep drill-down used to render as a wall of hash
+    // segments. Show only the root (named) frame and the current position;
+    // clicking the root still jumps straight back to it via navigateTo(0).
+    const rootIdx = 0;
+    const lastIdx = pathStack.length - 1;
+    const indices = lastIdx === rootIdx ? [rootIdx] : [rootIdx, lastIdx];
+
+    const parts = indices.map((i) => {
+        const frame = pathStack[i];
+        const isLast = i === lastIdx;
         if (isLast) {
             return `<span class="crumb-current">${escHtml(frame.label)}</span>`;
         }
@@ -1912,21 +3010,44 @@ function renderBreadcrumb() {
     el.innerHTML = ns + parts.join('<span class="crumb-sep"> / </span>');
 }
 
-// ── Share ──
-function shareDocument() {
-    if (!namespace || !currentLabel) return;
+// ── Export ──
+// Exports the whole current namespace as a tar.gz archive — every name
+// currently defined in it, and everything reachable from those names.
+// Previously this button ("Share") exported just the single open
+// document; it now covers the whole namespace, so it lives in the top
+// toolbar rather than the per-document editor header, and only needs a
+// namespace loaded rather than a document open.
+async function exportNamespace() {
+    if (!namespace) return;
 
-    const fullName = namespace + '/' + currentLabel;
-    const url = `${API}/export?source=${encodeURIComponent(namespace)}&name=${encodeURIComponent(fullName)}`;
+    const url = `${API}/export?source=${encodeURIComponent(namespace)}&namespace=${encodeURIComponent(namespace)}`;
 
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = namespace + '.tar.gz';
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
+    // A plain <a href="..."> navigation sends no custom headers at all —
+    // not Authorization, not X-User-ID, not X-Capability-Token — so it
+    // always 401s against an auth-gated endpoint regardless of who's
+    // asking. Fetch it through apiFetch (which attaches those headers)
+    // and download the resulting blob instead.
+    try {
+        const res = await apiFetch(url);
+        if (!res.ok) {
+            const msg = await res.text();
+            throw new Error(msg || `HTTP ${res.status}`);
+        }
+        const blob = await res.blob();
+        const blobUrl = URL.createObjectURL(blob);
 
-    showToast('Sharing', `${fullName} → ${namespace}.tar.gz`);
+        const a = document.createElement('a');
+        a.href = blobUrl;
+        a.download = namespace + '.tar.gz';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(blobUrl);
+
+        showToast('Exported', `${namespace} → ${namespace}.tar.gz`);
+    } catch (err) {
+        showToast('Export failed', err.message, true);
+    }
 }
 
 // ── Import ──
@@ -1969,16 +3090,6 @@ async function handleImportFile(input) {
     } catch (err) {
         showToast('Import failed', err.message, true);
     }
-}
-
-// ── Toast ──
-function showToast(label, msg, isError = false) {
-    const toast = document.getElementById('toast');
-    document.getElementById('toast-label').textContent = label;
-    document.getElementById('toast-msg').textContent   = msg;
-    toast.classList.toggle('error', isError);
-    toast.classList.add('show');
-    setTimeout(() => toast.classList.remove('show'), 3000);
 }
 
 // ── Helpers ──

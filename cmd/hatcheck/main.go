@@ -1,7 +1,7 @@
 package main
 
 import (
-	"crypto/md5"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"flag"
@@ -9,9 +9,9 @@ import (
 	"os"
 	"time"
 
-	"github.com/steveknoblock/hatcheck-go/internal/cas"
-	"github.com/steveknoblock/hatcheck-go/internal/metadata"
-	"github.com/steveknoblock/hatcheck-go/internal/share"
+	"github.com/steveknoblock/hatcheck/internal/cas"
+	"github.com/steveknoblock/hatcheck/internal/metadata"
+	"github.com/steveknoblock/hatcheck/internal/share"
 )
 
 const usage = `Hatcheck - Content Addressable Store
@@ -20,13 +20,13 @@ Usage:
   hatcheck <command> [options]
 
 Commands:
-  stash       Store content in the CAS
-  fetch       Retrieve content by hash
-  list        List all objects in the store
-  query       Query objects by index and key
-  export      Export objects and metadata to a shareable archive
-  import      Import objects and metadata from an archive
-  capability  Manage capabilities (issue, revoke, list)
+  stash            Store content in the CAS
+  fetch            Retrieve content by hash
+  list             List all objects in the store
+  query            Query objects by index and key
+  export           Export objects and metadata to a shareable archive
+  import           Import objects and metadata from an archive
+  capability       Manage capabilities (issue, revoke, list)
 
 Options:
   -data     Path to objects directory (default: ./objects)
@@ -35,11 +35,12 @@ Options:
 Run 'hatcheck <command> -help' for command-specific options.
 `
 
-// newStore creates a CAS store with the placeholder MD5 hash function.
-// Replace with the production hash function when the dev branch is merged.
+// newStore creates a CAS store using SHA-256, matching the hash function
+// server/main.go initialises the HTTP server's store with — the CLI and
+// server must agree on this, since they operate on the same object store.
 func newStore(objPath string) (*cas.Store, error) {
 	return cas.New(objPath, func(content string) string {
-		sum := md5.Sum([]byte(content))
+		sum := sha256.Sum256([]byte(content))
 		return hex.EncodeToString(sum[:])
 	})
 }
@@ -121,7 +122,7 @@ func runStash(args []string, objPath, metaPath string) {
 		os.Exit(1)
 	}
 
-	meta, err := metadata.New(metaPath, &metadata.TagIndex{}, &metadata.DateIndex{}, &metadata.NameIndex{}, &metadata.RelationIndex{})
+	meta, err := metadata.New(metaPath, metadata.DefaultIndexes()...)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "warning: could not load metadata store: %v\n", err)
 	} else {
@@ -178,7 +179,7 @@ func runList(args []string, objPath, metaPath string) {
 		os.Exit(1)
 	}
 
-	meta, err := metadata.New(metaPath, &metadata.TagIndex{}, &metadata.DateIndex{}, &metadata.NameIndex{}, &metadata.RelationIndex{})
+	meta, err := metadata.New(metaPath, metadata.DefaultIndexes()...)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "warning: could not load metadata store: %v\n", err)
 	}
@@ -247,7 +248,7 @@ func runQuery(args []string, metaPath string) {
 		os.Exit(1)
 	}
 
-	meta, err := metadata.New(metaPath, &metadata.TagIndex{}, &metadata.DateIndex{}, &metadata.NameIndex{}, &metadata.RelationIndex{})
+	meta, err := metadata.New(metaPath, metadata.DefaultIndexes()...)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: could not load metadata store: %v\n", err)
 		os.Exit(1)
@@ -277,12 +278,14 @@ func runExport(args []string, objPath, metaPath string) {
 	fs := flag.NewFlagSet("export", flag.ExitOnError)
 	source := fs.String("source", "", "Source identifier (required)")
 	name := fs.String("name", "", "Export only objects reachable from this name (optional)")
+	namespace := fs.String("namespace", "", "Export only objects reachable from names in this namespace (optional)")
 	outFile := fs.String("o", "", "Output file (default: <source>.tar.gz)")
 	fs.Usage = func() {
 		fmt.Fprintln(os.Stderr, "Usage: hatcheck export -source <name> [-o <file>]")
 		fmt.Fprintln(os.Stderr, "Examples:")
 		fmt.Fprintln(os.Stderr, "  hatcheck export -source bob")
 		fmt.Fprintln(os.Stderr, "  hatcheck export -source bob -name my-document")
+		fmt.Fprintln(os.Stderr, "  hatcheck export -source bob -namespace bob")
 		fmt.Fprintln(os.Stderr, "  hatcheck export -source bob -o my-export.tar.gz")
 		fs.PrintDefaults()
 	}
@@ -293,8 +296,12 @@ func runExport(args []string, objPath, metaPath string) {
 		fs.Usage()
 		os.Exit(1)
 	}
+	if *name != "" && *namespace != "" {
+		fmt.Fprintln(os.Stderr, "error: -name and -namespace are mutually exclusive")
+		os.Exit(1)
+	}
 
-	if err := share.Export(objPath, metaPath, *source, *name, *outFile); err != nil {
+	if err := share.Export(objPath, metaPath, *source, *name, *namespace, *outFile); err != nil {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		os.Exit(1)
 	}
@@ -403,7 +410,7 @@ func runCapabilityIssue(args []string, metaPath string, signingKey []byte) {
 	expires := time.Now().UTC().Add(*ttl)
 	cap := metadata.SignCapability(signingKey, *hash, *perm, *principal, *email, expires)
 
-	meta, err := metadata.New(metaPath, &metadata.TagIndex{}, &metadata.DateIndex{}, &metadata.NameIndex{}, &metadata.RelationIndex{})
+	meta, err := metadata.New(metaPath, metadata.DefaultIndexes()...)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: could not load metadata store: %v\n", err)
 		os.Exit(1)
@@ -449,7 +456,7 @@ func runCapabilityRevoke(args []string, metaPath string, signingKey []byte) {
 		os.Exit(1)
 	}
 
-	meta, err := metadata.New(metaPath, &metadata.TagIndex{}, &metadata.DateIndex{}, &metadata.NameIndex{}, &metadata.RelationIndex{})
+	meta, err := metadata.New(metaPath, metadata.DefaultIndexes()...)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: could not load metadata store: %v\n", err)
 		os.Exit(1)
@@ -485,7 +492,7 @@ func runCapabilityList(args []string, metaPath string) {
 	}
 	fs.Parse(args)
 
-	meta, err := metadata.New(metaPath, &metadata.TagIndex{}, &metadata.DateIndex{}, &metadata.NameIndex{}, &metadata.RelationIndex{})
+	meta, err := metadata.New(metaPath, metadata.DefaultIndexes()...)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: could not load metadata store: %v\n", err)
 		os.Exit(1)

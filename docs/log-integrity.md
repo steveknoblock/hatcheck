@@ -56,7 +56,8 @@ Without this, boot dropped a broken last line from memory but left it in the fil
 `./backup.sh [directory]` writes a timestamped archive, to `~/backups/hatcheck` unless a directory is given.
 
 - It can run while the server is up. `metadata/` is archived before `objects/`, and an object is written before its log entry, so every entry in the backup has its object.
-- The archive is unpacked and checked with `hatcheck verify` before the backup is reported good. One that fails is kept with `.unverified` added to its name, and the script exits with an error.
+- The archive is built, unpacked and checked with `hatcheck verify` in a `backup-tmp.*` folder beside the store, and only the finished file is copied to the destination, so the destination can be a synced folder.
+- It is checked before the backup is reported good. One that fails is kept with `.unverified` added to its name, and the script exits with an error.
 
 `./restore.sh <archive>` replaces the whole store. Stop the server first.
 

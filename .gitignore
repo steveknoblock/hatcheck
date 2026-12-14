@@ -5,6 +5,7 @@
 /backups/
 /objects/
 /metadata/
+/backup-tmp.*/
 /restore-tmp.*/
 /objects.before-restore-*/
 /metadata.before-restore-*/

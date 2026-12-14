@@ -4,14 +4,21 @@
 # Keep this script in the Hatcheck project directory (next to objects/ and metadata/).
 #
 #   ./backup.sh              write to ~/backups/hatcheck
-#   ./backup.sh /some/dir    write there instead, e.g. another drive
+#   ./backup.sh /some/dir    write there instead, e.g. another drive; it must exist
 #
 # Restore with: ./restore.sh <dir>/hatcheck-backup-YYYYMMDD-HHMMSS.tar.gz
 set -euo pipefail
 umask 077
 
-dest="${1:-$HOME/backups/hatcheck}"
-mkdir -p "$dest"
+# The default folder is created if need be. A folder named on the command line
+# must already exist, so that a mistyped path does not quietly become a new one.
+if [[ $# -gt 0 ]]; then
+  dest="$1"
+  [[ -d $dest ]] || { echo "backup: no such folder: $dest (create it first)" >&2; exit 1; }
+else
+  dest="$HOME/backups/hatcheck"
+  mkdir -p "$dest"
+fi
 dest="$(readlink -f "$dest")"
 
 cd "$(dirname "$(readlink -f "$0")")"

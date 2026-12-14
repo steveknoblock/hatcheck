@@ -53,7 +53,7 @@ Without this, boot dropped a broken last line from memory but left it in the fil
 
 ## Backup and restore
 
-`./backup.sh [directory]` writes a timestamped archive, to `~/backups/hatcheck` unless a directory is given.
+`./backup.sh [directory]` writes a timestamped archive, to `~/backups/hatcheck` unless a directory is given. A given directory must already exist.
 
 - It can run while the server is up. `metadata/` is archived before `objects/`, and an object is written before its log entry, so every entry in the backup has its object.
 - The archive is built, unpacked and checked with `hatcheck verify` in a `backup-tmp.*` folder beside the store, and only the finished file is copied to the destination, so the destination can be a synced folder.

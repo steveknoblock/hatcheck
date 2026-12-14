@@ -5,6 +5,9 @@
 /backups/
 /objects/
 /metadata/
+/restore-tmp.*/
+/objects.before-restore-*/
+/metadata.before-restore-*/
 
 # VS Code
 .vscode/

@@ -49,7 +49,24 @@ Without this, boot dropped a broken last line from memory but left it in the fil
 ## 6. Operational protection
 
 - `hatcheck.sh` rebuilds before every `start` and `restart`, and the server logs the commit it was built from as its first line (`hatcheck build: rev=... modified=...`).
-- `backup.sh` and `restore.sh` cover the `objects/` and `metadata/` directories.
+- `backup.sh` and `restore.sh` cover the `objects/` and `metadata/` directories. See [Backup and restore](#backup-and-restore).
+
+## Backup and restore
+
+`./backup.sh [directory]` writes a timestamped archive, to `~/backups/hatcheck` unless a directory is given.
+
+- It can run while the server is up. `metadata/` is archived before `objects/`, and an object is written before its log entry, so every entry in the backup has its object.
+- The archive is unpacked and checked with `hatcheck verify` before the backup is reported good. One that fails is kept with `.unverified` added to its name, and the script exits with an error.
+
+`./restore.sh <archive>` replaces the whole store. Stop the server first.
+
+- The archive is unpacked beside the store and checked before anything is touched.
+- The old directories are renamed to `objects.before-restore-<time>` and `metadata.before-restore-<time>`, not deleted. Delete them yourself once you are satisfied.
+- `--force` restores an archive that fails the check, for when a damaged backup is all there is.
+
+`go run ./cmd/hatcheck verify` checks the live store.
+
+Not in a backup: `.env`, including `HATCHECK_SIGNING_KEY`. Keep the key somewhere safe and separate. A copy of the backup on another disk or service is also up to you.
 
 ## Not protected
 
@@ -63,3 +80,4 @@ Without this, boot dropped a broken last line from memory but left it in the fil
 - `internal/metadata/header_test.go` covers headers: creation, upgrade of a header-less log, refusal of newer versions and other formats.
 - `internal/metadata/recovery_test.go` covers the sequence crash, boot, append, boot, which is where the original bug hid.
 - `internal/share/share_test.go` covers export and import around headers and interrupted writes.
+- `internal/share/verify_test.go` covers the checks made by `hatcheck verify`.

@@ -26,6 +26,7 @@ Commands:
   query            Query objects by index and key
   export           Export objects and metadata to a shareable archive
   import           Import objects and metadata from an archive
+  verify           Check that the store is complete and undamaged
   capability       Manage capabilities (issue, revoke, list)
 
 Options:
@@ -73,6 +74,8 @@ func main() {
 		runExport(os.Args[2:], objPath, metaPath)
 	case "import":
 		runImport(os.Args[2:], objPath, metaPath)
+	case "verify":
+		runVerify(os.Args[2:], objPath, metaPath)
 	case "capability":
 		runCapability(os.Args[2:], metaPath)
 	default:
@@ -269,6 +272,29 @@ func runQuery(args []string, metaPath string) {
 	}
 	for _, h := range hashes {
 		fmt.Println(h)
+	}
+}
+
+// --- verify ---
+
+func runVerify(args []string, objPath, metaPath string) {
+	fs := flag.NewFlagSet("verify", flag.ExitOnError)
+	objects := fs.String("objects", objPath, "Path to objects directory")
+	meta := fs.String("meta", metaPath, "Path to metadata directory")
+	fs.Parse(args)
+
+	report, err := share.Verify(*objects, *meta)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		os.Exit(1)
+	}
+	for _, p := range report.Problems {
+		fmt.Fprintln(os.Stderr, p)
+	}
+	fmt.Printf("checked %d objects and %d log entries: %d problems\n",
+		report.Objects, report.Entries, len(report.Problems))
+	if len(report.Problems) > 0 {
+		os.Exit(1)
 	}
 }
 

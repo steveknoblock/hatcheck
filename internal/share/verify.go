@@ -10,6 +10,8 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+
+	"github.com/steveknoblock/hatcheck/internal/cas"
 )
 
 // VerifyReport is the result of checking a store on disk.
@@ -33,7 +35,7 @@ func Verify(objPath, metaPath string) (VerifyReport, error) {
 		if err != nil {
 			return err
 		}
-		if d.IsDir() {
+		if d.IsDir() || cas.IsTemp(d.Name()) {
 			return nil
 		}
 		want := filepath.Base(filepath.Dir(path)) + d.Name()

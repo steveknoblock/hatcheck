@@ -26,7 +26,7 @@ func New(objPath string, hashFunc HashFunc) (*Store, error) {
 }
 
 // Stash stores content in the CAS and returns its hash. Stashing the same
-// content twice is a no-op the second time (the file already exists) and
+// content twice is a no-op the second time (the file already holds it) and
 // returns the same hash, since the hash is derived purely from content.
 func (store *Store) Stash(content string) (string, error) {
 	hash := store.hashFunc(content)
@@ -39,19 +39,19 @@ func (store *Store) Stash(content string) (string, error) {
 	// store grows.
 	shardName := hash[0:shardLen]
 	fileName := hash[shardLen:]
-	shardPath := filepath.Join(store.objPath, shardName)
+	path := filepath.Join(store.objPath, shardName, fileName)
 
-	if err := os.MkdirAll(shardPath, 0755); err != nil {
-		return "", err
+	// An intact object is never rewritten. A damaged one is replaced, since
+	// this content is known to be what its hash names.
+	if existing, err := os.ReadFile(path); err == nil && string(existing) == content {
+		// Another write of it may not have flushed the directory yet.
+		if err := syncShard(filepath.Dir(path)); err != nil {
+			return "", err
+		}
+		return hash, nil
 	}
 
-	f, err := os.Create(filepath.Join(shardPath, fileName))
-	if err != nil {
-		return "", err
-	}
-	defer f.Close()
-
-	if _, err := f.WriteString(content); err != nil {
+	if err := WriteObject(path, []byte(content)); err != nil {
 		return "", err
 	}
 
@@ -83,7 +83,7 @@ func (store *Store) List() ([]string, error) {
 		if err != nil {
 			return err
 		}
-		if !info.IsDir() {
+		if !info.IsDir() && !IsTemp(info.Name()) {
 			shard := filepath.Base(filepath.Dir(path))
 			file := filepath.Base(path)
 			hashes = append(hashes, shard+file)

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/steveknoblock/hatcheck/internal/cas"
 	"github.com/steveknoblock/hatcheck/internal/metadata"
 )
 
@@ -95,7 +96,7 @@ func Export(objPath, metaPath, source, name, namespace, outPath string) error {
 		if err != nil {
 			return err
 		}
-		if info.IsDir() {
+		if info.IsDir() || cas.IsTemp(info.Name()) {
 			return nil
 		}
 		shard := filepath.Base(filepath.Dir(path))
@@ -241,15 +242,11 @@ func Import(archivePath, objPath, metaPath string) error {
 				continue // already exists — skip
 			}
 
-			if err := os.MkdirAll(filepath.Dir(destPath), 0755); err != nil {
-				return fmt.Errorf("creating directory: %w", err)
-			}
-
 			data, err := io.ReadAll(tr)
 			if err != nil {
 				return fmt.Errorf("reading object: %w", err)
 			}
-			if err := os.WriteFile(destPath, data, 0644); err != nil {
+			if err := cas.WriteObject(destPath, data); err != nil {
 				return fmt.Errorf("writing object: %w", err)
 			}
 		}

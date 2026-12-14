@@ -68,6 +68,15 @@ Without this, boot dropped a broken last line from memory but left it in the fil
 
 Not in a backup: `.env`, including `HATCHECK_SIGNING_KEY`. Keep the key somewhere safe and separate. A copy of the backup on another disk or service is also up to you.
 
+## Object writes
+
+Objects in `objects/` are written the same way as whole-file rewrites of the log (`internal/cas/write.go`), by both stash and import.
+
+- The content goes to a `.tmp-*` file in the shard directory, is flushed, and is renamed into place, and the directories are flushed. A crash leaves the object whole or absent.
+- The object is on disk before its log entry is appended.
+- Stashing content that is already stored rewrites nothing. If the stored file is damaged, stashing the same content again replaces it.
+- A crash can leave a `.tmp-*` file behind. It is ignored, and safe to delete when the server is stopped.
+
 ## Not protected
 
 - **Recent appends are not flushed to disk.** Appends do not call `Sync()`. After a power cut or forced shutdown, the last few seconds of entries can be lost. The file is still consistent. Syncing every append would make the log durable at some cost in write speed.

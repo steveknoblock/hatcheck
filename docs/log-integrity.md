@@ -84,6 +84,11 @@ Objects in `objects/` are written the same way as whole-file rewrites of the log
 - If the write or the flush fails, the partial entry is cut off again and the request fails. If it cannot be cut off, the store takes no more entries until the server is restarted, which repairs the log.
 - A stash, collection or relation whose entry cannot be recorded is reported as failed. The object stays in `objects/`, and saving again records it.
 
+## Import
+
+- An archive entry under `objects/` is accepted only if it is a regular file named `objects/<2 hex>/<hex>`. Anything else stops the import, so an archive cannot write outside the store.
+- The imported log entries are appended in one write and flushed. If that fails they are cut off again. Objects already written stay, and are harmless.
+
 ## Not protected
 
 - **Records of issued capabilities are not flushed.** A power cut can lose the latest ones. The capabilities still work, but may be missing from listings.

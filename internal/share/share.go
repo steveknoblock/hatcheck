@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -27,6 +28,13 @@ type Manifest struct {
 }
 
 const manifestVersion = "1"
+
+// objectEntryName matches the archive path of an object: two hex characters
+// of its hash as the directory and the rest as the file name.
+var objectEntryName = regexp.MustCompile(`^objects/[0-9a-f]{2}/[0-9a-f]+$`)
+
+// syncLog flushes the log to disk. Tests replace it to make a flush fail.
+var syncLog = (*os.File).Sync
 
 // Export bundles the CAS objects and metadata log into a tar.gz archive.
 // Exactly one of name or namespace may be set (or neither, for a full export):
@@ -234,6 +242,12 @@ func Import(archivePath, objPath, metaPath string) error {
 		default:
 			if !strings.HasPrefix(hdr.Name, "objects/") {
 				continue
+			}
+			// The name comes from the archive, so it is used as a path only
+			// if it is exactly a shard directory and a file within it.
+			// Anything else could point outside the store.
+			if hdr.Typeflag != tar.TypeReg || !objectEntryName.MatchString(hdr.Name) {
+				return fmt.Errorf("archive holds %q, which is not an object file", hdr.Name)
 			}
 			rel := strings.TrimPrefix(hdr.Name, "objects/")
 			destPath := filepath.Join(objPath, rel)
@@ -677,16 +691,10 @@ func mergeLog(metaPath string, entries []json.RawMessage) error {
 		needNewline = data[len(data)-1] != '\n'
 	}
 
-	f, err := os.OpenFile(logPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-
+	// Build everything first, so that nothing is appended if an entry is bad.
+	var out bytes.Buffer
 	if needNewline {
-		if _, err := f.Write([]byte("\n")); err != nil {
-			return err
-		}
+		out.WriteByte('\n')
 	}
 	for _, raw := range entries {
 		// Entries sourced from an import archive may still be
@@ -694,16 +702,32 @@ func mergeLog(metaPath string, entries []json.RawMessage) error {
 		// MarshalIndent for readability), which would embed literal
 		// newlines and break the one-line-per-entry NDJSON invariant.
 		// Compact defensively regardless of source.
-		var compact bytes.Buffer
-		if err := json.Compact(&compact, raw); err != nil {
+		if err := json.Compact(&out, raw); err != nil {
 			return fmt.Errorf("compacting log entry for merge: %w", err)
 		}
-		if _, err := f.Write(compact.Bytes()); err != nil {
-			return err
+		out.WriteByte('\n')
+	}
+
+	f, err := os.OpenFile(logPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+
+	info, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(out.Bytes())
+	if err == nil {
+		err = syncLog(f)
+	}
+	if err != nil {
+		// Take back the whole merge, so a failed import adds no entries.
+		if terr := f.Truncate(info.Size()); terr != nil {
+			return fmt.Errorf("appending to log: %v; removing the partial entries also failed: %w", err, terr)
 		}
-		if _, err := f.Write([]byte("\n")); err != nil {
-			return err
-		}
+		return fmt.Errorf("appending to log: %w", err)
 	}
 	return nil
 }

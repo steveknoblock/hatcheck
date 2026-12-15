@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"golang.org/x/time/rate"
+
+	"github.com/steveknoblock/hatcheck/internal/allowlist"
 )
 
 // Config holds all server configuration loaded from environment variables.
@@ -19,6 +21,9 @@ type Config struct {
 	MetaPath   string // HATCHECK_META
 	UIPath     string // HATCHECK_UI
 	SigningKey []byte // HATCHECK_SIGNING_KEY
+
+	// Required — who may use the server once signed in.
+	AllowedUsers allowlist.List // HATCHECK_ALLOWED_USERS
 
 	// Optional — identity and auth.
 	BootstrapToken string // HATCHECK_BOOTSTRAP_TOKEN
@@ -66,6 +71,19 @@ func LoadConfig() Config {
 		log.Fatal("HATCHECK_SIGNING_KEY environment variable must be set")
 	}
 	cfg.SigningKey = []byte(signingKey)
+
+	// Required — the allow list. There is no default, so that a server is
+	// never open to anyone who can sign in without that being asked for.
+	allowed, err := allowlist.Parse(os.Getenv("HATCHECK_ALLOWED_USERS"))
+	if err != nil {
+		log.Fatal("HATCHECK_ALLOWED_USERS must list the user IDs allowed to use this server, separated by commas (see SETUP.md)")
+	}
+	cfg.AllowedUsers = allowed
+	if allowed.Open() {
+		log.Printf("warning: HATCHECK_ALLOWED_USERS contains *, so anyone who can sign in has access")
+	} else {
+		log.Printf("config: %d allowed user(s)", allowed.Len())
+	}
 
 	// Log resolved configuration (secrets omitted).
 	log.Printf("config: data=%s meta=%s ui=%s", cfg.ObjPath, cfg.MetaPath, cfg.UIPath)

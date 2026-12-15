@@ -66,6 +66,7 @@ Hatcheck is configured entirely via environment variables (`server/config.go`). 
 | Variable              | Description                                              |
 |-----------------------|------------------------------------------------------------|
 | `HATCHECK_SIGNING_KEY` | Secret key used to HMAC-sign every capability token       |
+| `HATCHECK_ALLOWED_USERS` | Stytch user IDs allowed to use the server, comma separated |
 | `STYTCH_PROJECT_ID`    | Stytch project ID                                          |
 | `STYTCH_SECRET`        | Stytch project secret                                       |
 | `STYTCH_REDIRECT_URL`  | Magic-link redirect URL, e.g. `http://localhost:8090/auth/authenticate` |
@@ -103,6 +104,7 @@ Interval values are Go durations (e.g. `1s`, `30s`, `500ms`); burst values are i
 
 ```bash
 HATCHECK_SIGNING_KEY=some-long-random-secret \
+HATCHECK_ALLOWED_USERS=user-test-xxxxxxxx \
 STYTCH_PROJECT_ID=project-test-xxxxxxxx \
 STYTCH_SECRET=secret-test-xxxxxxxx \
 STYTCH_REDIRECT_URL=http://localhost:8090/auth/authenticate \
@@ -113,6 +115,7 @@ STYTCH_REDIRECT_URL=http://localhost:8090/auth/authenticate \
 
 ```bash
 HATCHECK_SIGNING_KEY=some-long-random-secret \
+HATCHECK_ALLOWED_USERS=user-test-xxxxxxxx \
 STYTCH_PROJECT_ID=project-test-xxxxxxxx \
 STYTCH_SECRET=secret-test-xxxxxxxx \
 STYTCH_REDIRECT_URL=http://localhost:8090/auth/authenticate \
@@ -124,6 +127,18 @@ HATCHECK_RATE_READ_BURST=60 \
 ```
 
 ---
+
+### Who can use the server
+
+Signing in proves who someone is. `HATCHECK_ALLOWED_USERS` says whether they may use this server: every request with a session is checked against it, and others get `403`. The server does not start without it.
+
+IDs that have signed in before are in the metadata log:
+
+```bash
+grep -o '"principal":"[^"]*"' metadata/log.json | sort | uniq -c
+```
+
+On a new server nobody has signed in yet. Start it with `HATCHECK_ALLOWED_USERS=*`, sign in, take your ID from the log, then set it and restart.
 
 ## Docker
 

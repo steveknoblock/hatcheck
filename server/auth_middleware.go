@@ -1,9 +1,11 @@
 package main
 
 import (
+	"log"
 	"net/http"
 	"strings"
 
+	"github.com/steveknoblock/hatcheck/internal/allowlist"
 	"github.com/steveknoblock/hatcheck/internal/auth"
 )
 
@@ -16,6 +18,8 @@ import (
 // falls back to remote validation if local validation fails.
 type AuthMiddleware struct {
 	Client *auth.Client
+	// Allowed is who may use the server. The zero value allows nobody.
+	Allowed allowlist.List
 }
 
 // RequireAuth validates the session JWT and builds a VerifiedRequest from
@@ -45,6 +49,13 @@ func (am *AuthMiddleware) RequireAuth(
 		identity, err := am.Client.ValidateSessionJWT(req.Context(), sessionJWT)
 		if err != nil {
 			http.Error(w, "invalid or expired session", http.StatusUnauthorized)
+			return
+		}
+
+		// A valid session is not enough: the user must be on the list.
+		if !am.Allowed.Allows(identity.UserID) {
+			log.Printf("refused user not on the allow list: %s", identity.UserID)
+			http.Error(w, "this user is not allowed to use this server", http.StatusForbidden)
 			return
 		}
 

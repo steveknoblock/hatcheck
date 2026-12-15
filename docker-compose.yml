@@ -21,6 +21,7 @@ services:
       # .env file; HATCHECK_SIGNING_KEY and the STYTCH_* vars are
       # credentials, and HATCHECK_SIGNING_KEY signs every capability HMAC.
       HATCHECK_SIGNING_KEY: ${HATCHECK_SIGNING_KEY:?HATCHECK_SIGNING_KEY must be set — server calls log.Fatal without it}
+      HATCHECK_ALLOWED_USERS: ${HATCHECK_ALLOWED_USERS:?HATCHECK_ALLOWED_USERS must be set}
       HATCHECK_BOOTSTRAP_TOKEN: ${HATCHECK_BOOTSTRAP_TOKEN:-}
       STYTCH_PROJECT_ID: ${STYTCH_PROJECT_ID:?STYTCH_PROJECT_ID must be set}
       STYTCH_SECRET: ${STYTCH_SECRET:?STYTCH_SECRET must be set}

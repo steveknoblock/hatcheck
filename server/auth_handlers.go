@@ -69,6 +69,13 @@ func authenticateHandler(w http.ResponseWriter, req *http.Request, authClient *a
 		return
 	}
 
+	// Refuse here too, before a read capability is issued and recorded.
+	if !cfg.AllowedUsers.Allows(identity.UserID) {
+		log.Printf("refused sign-in by user not on the allow list: %s", identity.UserID)
+		http.Error(w, "this user is not allowed to use this server", http.StatusForbidden)
+		return
+	}
+
 	// Issue a wildcard read capability for this user. This allows them to
 	// read any object in the CAS without needing a per-object capability.
 	// Write and admin operations still require a specific capability.

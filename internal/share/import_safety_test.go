@@ -69,15 +69,15 @@ func TestImport_RefusesPathsOutsideTheStore(t *testing.T) {
 
 func TestImport_FailedFlushAddsNoEntries(t *testing.T) {
 	srcObj, srcMeta, dir := newTestEnv(t)
-	writeObject(t, srcObj, "aabbcc", "a note")
-	writeLog(t, srcMeta, []map[string]interface{}{stashEntry("aabbcc", nil)})
+	writeObject(t, srcObj, "aabbcc0000000000000000000000000000000000000000000000000000000000", "a note")
+	writeLog(t, srcMeta, []map[string]interface{}{stashEntry("aabbcc0000000000000000000000000000000000000000000000000000000000", nil)})
 	archive := filepath.Join(dir, "out.tar.gz")
 	if err := Export(srcObj, srcMeta, "bob", "", "", archive); err != nil {
 		t.Fatal(err)
 	}
 
 	dstObj, dstMeta, _ := newTestEnv(t)
-	writeLog(t, dstMeta, []map[string]interface{}{stashEntry("ddeeff", nil)})
+	writeLog(t, dstMeta, []map[string]interface{}{stashEntry("ddeeff0000000000000000000000000000000000000000000000000000000000", nil)})
 	original := syncLog
 	syncLog = func(*os.File) error { return errors.New("disk full") }
 	defer func() { syncLog = original }()
@@ -89,7 +89,7 @@ func TestImport_FailedFlushAddsNoEntries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(after) != 1 || !bytes.Contains(after[0], []byte("ddeeff")) {
+	if len(after) != 1 || !bytes.Contains(after[0], []byte("ddeeff0000000000000000000000000000000000000000000000000000000000")) {
 		t.Errorf("log entries after a failed import: %s", after)
 	}
 }

@@ -60,8 +60,8 @@ func (store *Store) Stash(content string) (string, error) {
 
 // Fetch retrieves content by hash.
 func (store *Store) Fetch(hash string) (string, error) {
-	if len(hash) < 3 {
-		return "", fmt.Errorf("hash too short: %q", hash)
+	if !ValidHash(hash) {
+		return "", fmt.Errorf("not a hash: %q", hash)
 	}
 
 	shardName := hash[0:shardLen]

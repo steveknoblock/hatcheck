@@ -182,11 +182,11 @@ func mustMarshal(t *testing.T, v interface{}) json.RawMessage {
 func TestExport_FullExport(t *testing.T) {
 	objPath, metaPath, dir := newTestEnv(t)
 
-	writeObject(t, objPath, "aabbcc001122334455667788990011aa", "hello world #test")
-	writeObject(t, objPath, "bbccdd112233445566778899001122bb", "another object #test")
+	writeObject(t, objPath, "aabbcc001122334455667788990011aa00000000000000000000000000000000", "hello world #test")
+	writeObject(t, objPath, "bbccdd112233445566778899001122bb00000000000000000000000000000000", "another object #test")
 	writeLog(t, metaPath, []map[string]interface{}{
-		stashEntry("aabbcc001122334455667788990011aa", []string{"test"}),
-		stashEntry("bbccdd112233445566778899001122bb", []string{"test"}),
+		stashEntry("aabbcc001122334455667788990011aa00000000000000000000000000000000", []string{"test"}),
+		stashEntry("bbccdd112233445566778899001122bb00000000000000000000000000000000", []string{"test"}),
 	})
 
 	outPath := filepath.Join(dir, "full.tar.gz")
@@ -202,17 +202,17 @@ func TestExport_FullExport(t *testing.T) {
 	if !names["metadata/log.json"] {
 		t.Error("expected metadata/log.json in archive")
 	}
-	if !names["objects/aa/bbcc001122334455667788990011aa"] {
+	if !names["objects/aa/bbcc001122334455667788990011aa00000000000000000000000000000000"] {
 		t.Error("expected first object in archive")
 	}
-	if !names["objects/bb/ccdd112233445566778899001122bb"] {
+	if !names["objects/bb/ccdd112233445566778899001122bb00000000000000000000000000000000"] {
 		t.Error("expected second object in archive")
 	}
 }
 
 func TestExport_ManifestContents(t *testing.T) {
 	objPath, metaPath, dir := newTestEnv(t)
-	writeObject(t, objPath, "aabbcc001122334455667788990011aa", "content")
+	writeObject(t, objPath, "aabbcc001122334455667788990011aa00000000000000000000000000000000", "content")
 
 	outPath := filepath.Join(dir, "test.tar.gz")
 	Export(objPath, metaPath, "alice", "", "", outPath)
@@ -234,7 +234,7 @@ func TestExport_ManifestContents(t *testing.T) {
 
 func TestExport_DefaultOutputFilename(t *testing.T) {
 	objPath, metaPath, dir := newTestEnv(t)
-	writeObject(t, objPath, "aabbcc001122334455667788990011aa", "content")
+	writeObject(t, objPath, "aabbcc001122334455667788990011aa00000000000000000000000000000000", "content")
 
 	// Change to temp dir so default output file lands there.
 	orig, _ := os.Getwd()
@@ -269,8 +269,8 @@ func TestExport_EmptyObjectStore(t *testing.T) {
 func TestExport_PartialExport_SingleObject(t *testing.T) {
 	objPath, metaPath, dir := newTestEnv(t)
 
-	hash := "aabbcc001122334455667788990011aa"
-	otherHash := "bbccdd112233445566778899001122bb"
+	hash := "aabbcc001122334455667788990011aa00000000000000000000000000000000"
+	otherHash := "bbccdd112233445566778899001122bb00000000000000000000000000000000"
 
 	writeObject(t, objPath, hash, "my document content")
 	writeObject(t, objPath, otherHash, "unrelated content")
@@ -287,17 +287,17 @@ func TestExport_PartialExport_SingleObject(t *testing.T) {
 	}
 
 	names := archiveContains(t, outPath)
-	if !names["objects/aa/bbcc001122334455667788990011aa"] {
+	if !names["objects/aa/bbcc001122334455667788990011aa00000000000000000000000000000000"] {
 		t.Error("expected named object in archive")
 	}
-	if names["objects/bb/ccdd112233445566778899001122bb"] {
+	if names["objects/bb/ccdd112233445566778899001122bb00000000000000000000000000000000"] {
 		t.Error("expected unrelated object to be excluded from partial export")
 	}
 }
 
 func TestExport_PartialExport_ManifestHasName(t *testing.T) {
 	objPath, metaPath, dir := newTestEnv(t)
-	hash := "aabbcc001122334455667788990011aa"
+	hash := "aabbcc001122334455667788990011aa00000000000000000000000000000000"
 	writeObject(t, objPath, hash, "content")
 	writeLog(t, metaPath, []map[string]interface{}{
 		stashEntry(hash, []string{}),
@@ -336,9 +336,9 @@ func TestExport_NameAndNamespaceMutuallyExclusive(t *testing.T) {
 func TestExport_NamespaceExport_UnionsReachableObjects(t *testing.T) {
 	objPath, metaPath, dir := newTestEnv(t)
 
-	doc1 := "aabbcc001122334455667788990011aa"
-	doc2 := "bbccdd112233445566778899001122bb"
-	unrelated := "ccddee223344556677889900112233cc"
+	doc1 := "aabbcc001122334455667788990011aa00000000000000000000000000000000"
+	doc2 := "bbccdd112233445566778899001122bb00000000000000000000000000000000"
+	unrelated := "ccddee223344556677889900112233cc00000000000000000000000000000000"
 
 	writeObject(t, objPath, doc1, "first doc")
 	writeObject(t, objPath, doc2, "second doc")
@@ -359,20 +359,20 @@ func TestExport_NamespaceExport_UnionsReachableObjects(t *testing.T) {
 	}
 
 	names := archiveContains(t, outPath)
-	if !names["objects/aa/bbcc001122334455667788990011aa"] {
+	if !names["objects/aa/bbcc001122334455667788990011aa00000000000000000000000000000000"] {
 		t.Error("expected doc1 in namespace export")
 	}
-	if !names["objects/bb/ccdd112233445566778899001122bb"] {
+	if !names["objects/bb/ccdd112233445566778899001122bb00000000000000000000000000000000"] {
 		t.Error("expected doc2 in namespace export")
 	}
-	if names["objects/cc/ddee223344556677889900112233cc"] {
+	if names["objects/cc/ddee223344556677889900112233cc00000000000000000000000000000000"] {
 		t.Error("expected object from a different namespace to be excluded")
 	}
 }
 
 func TestExport_NamespaceExport_ManifestHasNamespace(t *testing.T) {
 	objPath, metaPath, dir := newTestEnv(t)
-	hash := "aabbcc001122334455667788990011aa"
+	hash := "aabbcc001122334455667788990011aa00000000000000000000000000000000"
 	writeObject(t, objPath, hash, "content")
 	writeLog(t, metaPath, []map[string]interface{}{
 		stashEntry(hash, []string{}),
@@ -393,8 +393,8 @@ func TestExport_NamespaceExport_ManifestHasNamespace(t *testing.T) {
 
 func TestExport_NamespaceExport_LogIncludesAllNamesInNamespace(t *testing.T) {
 	objPath, metaPath, dir := newTestEnv(t)
-	doc1 := "aabbcc001122334455667788990011aa"
-	doc2 := "bbccdd112233445566778899001122bb"
+	doc1 := "aabbcc001122334455667788990011aa00000000000000000000000000000000"
+	doc2 := "bbccdd112233445566778899001122bb00000000000000000000000000000000"
 	writeObject(t, objPath, doc1, "first doc")
 	writeObject(t, objPath, doc2, "second doc")
 	writeLog(t, metaPath, []map[string]interface{}{
@@ -429,9 +429,9 @@ func TestExport_NamespaceExport_UnknownNamespace(t *testing.T) {
 func TestNamesInNamespace_FiltersByPrefix(t *testing.T) {
 	_, metaPath, _ := newTestEnv(t)
 	writeLog(t, metaPath, []map[string]interface{}{
-		nameEntry("bob/doc-one", "aabbcc001122334455667788990011aa"),
-		nameEntry("bob/doc-two", "bbccdd112233445566778899001122bb"),
-		nameEntry("alice/other-doc", "ccddee223344556677889900112233cc"),
+		nameEntry("bob/doc-one", "aabbcc001122334455667788990011aa00000000000000000000000000000000"),
+		nameEntry("bob/doc-two", "bbccdd112233445566778899001122bb00000000000000000000000000000000"),
+		nameEntry("alice/other-doc", "ccddee223344556677889900112233cc00000000000000000000000000000000"),
 	})
 
 	names, err := namesInNamespace("bob", metaPath)
@@ -446,11 +446,11 @@ func TestNamesInNamespace_FiltersByPrefix(t *testing.T) {
 func TestNamesInNamespace_DeduplicatesUpdatedLabels(t *testing.T) {
 	_, metaPath, _ := newTestEnv(t)
 	writeLog(t, metaPath, []map[string]interface{}{
-		nameEntry("bob/doc-one", "aabbcc001122334455667788990011aa"),
+		nameEntry("bob/doc-one", "aabbcc001122334455667788990011aa00000000000000000000000000000000"),
 		{
 			"op":      "name-update",
 			"created": time.Now().UTC(),
-			"payload": mustMarshal(t, map[string]string{"label": "bob/doc-one", "hash": "bbccdd112233445566778899001122bb"}),
+			"payload": mustMarshal(t, map[string]string{"label": "bob/doc-one", "hash": "bbccdd112233445566778899001122bb00000000000000000000000000000000"}),
 		},
 	})
 
@@ -468,7 +468,7 @@ func TestNamesInNamespace_DeduplicatesUpdatedLabels(t *testing.T) {
 func TestImport_RoundTrip(t *testing.T) {
 	// Set up source environment.
 	srcObj, srcMeta, srcDir := newTestEnv(t)
-	hash := "aabbcc001122334455667788990011aa"
+	hash := "aabbcc001122334455667788990011aa00000000000000000000000000000000"
 	writeObject(t, srcObj, hash, "hello world")
 	writeLog(t, srcMeta, []map[string]interface{}{
 		stashEntry(hash, []string{}),
@@ -488,7 +488,7 @@ func TestImport_RoundTrip(t *testing.T) {
 	}
 
 	// Verify object exists in destination.
-	objPath := filepath.Join(dstObj, "aa", "bbcc001122334455667788990011aa")
+	objPath := filepath.Join(dstObj, "aa", "bbcc001122334455667788990011aa00000000000000000000000000000000")
 	if _, err := os.Stat(objPath); err != nil {
 		t.Error("expected object to exist in destination after import")
 	}
@@ -496,7 +496,7 @@ func TestImport_RoundTrip(t *testing.T) {
 
 func TestImport_NamePrefixedWithSource(t *testing.T) {
 	srcObj, srcMeta, srcDir := newTestEnv(t)
-	hash := "aabbcc001122334455667788990011aa"
+	hash := "aabbcc001122334455667788990011aa00000000000000000000000000000000"
 	writeObject(t, srcObj, hash, "content")
 	writeLog(t, srcMeta, []map[string]interface{}{
 		stashEntry(hash, []string{}),
@@ -522,7 +522,7 @@ func TestImport_NamePrefixedWithSource(t *testing.T) {
 
 func TestImport_SkipsDuplicateObjects(t *testing.T) {
 	srcObj, srcMeta, srcDir := newTestEnv(t)
-	hash := "aabbcc001122334455667788990011aa"
+	hash := "aabbcc001122334455667788990011aa00000000000000000000000000000000"
 	writeObject(t, srcObj, hash, "original content")
 	writeLog(t, srcMeta, []map[string]interface{}{
 		stashEntry(hash, []string{}),
@@ -538,7 +538,7 @@ func TestImport_SkipsDuplicateObjects(t *testing.T) {
 	Import(archivePath, dstObj, dstMeta)
 
 	// Verify destination content was not overwritten.
-	data, _ := os.ReadFile(filepath.Join(dstObj, "aa", "bbcc001122334455667788990011aa"))
+	data, _ := os.ReadFile(filepath.Join(dstObj, "aa", "bbcc001122334455667788990011aa00000000000000000000000000000000"))
 	if string(data) != "destination content" {
 		t.Error("expected existing object to not be overwritten on import")
 	}
@@ -546,7 +546,7 @@ func TestImport_SkipsDuplicateObjects(t *testing.T) {
 
 func TestImport_MergesIntoExistingLog(t *testing.T) {
 	srcObj, srcMeta, srcDir := newTestEnv(t)
-	hash := "aabbcc001122334455667788990011aa"
+	hash := "aabbcc001122334455667788990011aa00000000000000000000000000000000"
 	writeObject(t, srcObj, hash, "content")
 	writeLog(t, srcMeta, []map[string]interface{}{
 		stashEntry(hash, []string{}),
@@ -557,7 +557,7 @@ func TestImport_MergesIntoExistingLog(t *testing.T) {
 
 	// Destination already has one log entry.
 	dstObj, dstMeta, _ := newTestEnv(t)
-	existingHash := "ccddee223344556677889900112233cc"
+	existingHash := "ccddee223344556677889900112233cc00000000000000000000000000000000"
 	writeLog(t, dstMeta, []map[string]interface{}{
 		stashEntry(existingHash, []string{}),
 	})
@@ -599,7 +599,7 @@ func TestImport_MissingManifest(t *testing.T) {
 
 func TestTraverse_PlainObject(t *testing.T) {
 	objPath, _, _ := newTestEnv(t)
-	hash := "aabbcc001122334455667788990011aa"
+	hash := "aabbcc001122334455667788990011aa00000000000000000000000000000000"
 	writeObject(t, objPath, hash, "plain text content")
 
 	visited := make(map[string]bool)
@@ -618,13 +618,13 @@ func TestTraverse_PlainObject(t *testing.T) {
 func TestTraverse_Collection(t *testing.T) {
 	objPath, _, _ := newTestEnv(t)
 
-	child1 := "aabbcc001122334455667788990011aa"
-	child2 := "bbccdd112233445566778899001122bb"
+	child1 := "aabbcc001122334455667788990011aa00000000000000000000000000000000"
+	child2 := "bbccdd112233445566778899001122bb00000000000000000000000000000000"
 	writeObject(t, objPath, child1, "child one")
 	writeObject(t, objPath, child2, "child two")
 
 	colContent, _ := json.Marshal([]string{child1, child2})
-	colHash := "ccddee223344556677889900112233cc"
+	colHash := "ccddee223344556677889900112233cc00000000000000000000000000000000"
 	writeObject(t, objPath, colHash, string(colContent))
 
 	visited := make(map[string]bool)
@@ -642,8 +642,8 @@ func TestTraverse_CycleDetection(t *testing.T) {
 
 	// hash1 is a collection pointing to hash2
 	// hash2 is a collection pointing back to hash1 — a cycle
-	hash1 := "aabbcc001122334455667788990011aa"
-	hash2 := "bbccdd112233445566778899001122bb"
+	hash1 := "aabbcc001122334455667788990011aa00000000000000000000000000000000"
+	hash2 := "bbccdd112233445566778899001122bb00000000000000000000000000000000"
 
 	col1, _ := json.Marshal([]string{hash2})
 	col2, _ := json.Marshal([]string{hash1})
@@ -663,8 +663,8 @@ func TestTraverse_CycleDetection(t *testing.T) {
 func TestTraverse_Relation(t *testing.T) {
 	objPath, _, _ := newTestEnv(t)
 
-	fromHash := "aabbcc001122334455667788990011aa"
-	toHash := "bbccdd112233445566778899001122bb"
+	fromHash := "aabbcc001122334455667788990011aa00000000000000000000000000000000"
+	toHash := "bbccdd112233445566778899001122bb00000000000000000000000000000000"
 	writeObject(t, objPath, fromHash, "from object")
 	writeObject(t, objPath, toHash, "to object")
 
@@ -673,7 +673,7 @@ func TestTraverse_Relation(t *testing.T) {
 		"rel":  "contextualizes",
 		"to":   toHash,
 	})
-	relHash := "ccddee223344556677889900112233cc"
+	relHash := "ccddee223344556677889900112233cc00000000000000000000000000000000"
 	writeObject(t, objPath, relHash, string(relContent))
 
 	visited := make(map[string]bool)
@@ -690,7 +690,7 @@ func TestTraverse_Relation(t *testing.T) {
 
 func TestExport_LeavesOutLogHeader(t *testing.T) {
 	srcObj, srcMeta, srcDir := newTestEnv(t)
-	hash := "aabbcc001122334455667788990011aa"
+	hash := "aabbcc001122334455667788990011aa00000000000000000000000000000000"
 	writeObject(t, srcObj, hash, "content")
 	entry, _ := json.Marshal(stashEntry(hash, []string{}))
 	logData := append(metadata.NewLogHeader(time.Now()).Line(), append(entry, '\n')...)
@@ -709,7 +709,7 @@ func TestExport_LeavesOutLogHeader(t *testing.T) {
 
 func TestImport_CreatesDestinationLogWithHeader(t *testing.T) {
 	srcObj, srcMeta, srcDir := newTestEnv(t)
-	hash := "aabbcc001122334455667788990011aa"
+	hash := "aabbcc001122334455667788990011aa00000000000000000000000000000000"
 	writeObject(t, srcObj, hash, "content")
 	writeLog(t, srcMeta, []map[string]interface{}{stashEntry(hash, []string{})})
 
@@ -737,7 +737,7 @@ func TestImport_CreatesDestinationLogWithHeader(t *testing.T) {
 
 func TestImport_RefusesNewerDestinationLog(t *testing.T) {
 	srcObj, srcMeta, srcDir := newTestEnv(t)
-	hash := "aabbcc001122334455667788990011aa"
+	hash := "aabbcc001122334455667788990011aa00000000000000000000000000000000"
 	writeObject(t, srcObj, hash, "content")
 	writeLog(t, srcMeta, []map[string]interface{}{stashEntry(hash, []string{})})
 
@@ -766,7 +766,7 @@ const brokenLine = `{"op":"stash","created":"2024-01-03T00:00:00Z","payload":{"h
 
 func TestExport_SkipsIncompleteLastLine(t *testing.T) {
 	srcObj, srcMeta, srcDir := newTestEnv(t)
-	hash := "aabbcc001122334455667788990011aa"
+	hash := "aabbcc001122334455667788990011aa00000000000000000000000000000000"
 	writeObject(t, srcObj, hash, "content")
 	entry, _ := json.Marshal(stashEntry(hash, []string{}))
 	logData := append(metadata.NewLogHeader(time.Now()).Line(), entry...)
@@ -792,7 +792,7 @@ func TestExport_SkipsIncompleteLastLine(t *testing.T) {
 
 func TestImport_RefusesDestinationWithIncompleteLastLine(t *testing.T) {
 	srcObj, srcMeta, srcDir := newTestEnv(t)
-	hash := "aabbcc001122334455667788990011aa"
+	hash := "aabbcc001122334455667788990011aa00000000000000000000000000000000"
 	writeObject(t, srcObj, hash, "content")
 	writeLog(t, srcMeta, []map[string]interface{}{stashEntry(hash, []string{})})
 	archivePath := filepath.Join(srcDir, "export.tar.gz")
@@ -818,7 +818,7 @@ func TestImport_RefusesDestinationWithIncompleteLastLine(t *testing.T) {
 
 func TestImport_UnterminatedDestinationLastLine(t *testing.T) {
 	srcObj, srcMeta, srcDir := newTestEnv(t)
-	hash := "aabbcc001122334455667788990011aa"
+	hash := "aabbcc001122334455667788990011aa00000000000000000000000000000000"
 	writeObject(t, srcObj, hash, "content")
 	writeLog(t, srcMeta, []map[string]interface{}{stashEntry(hash, []string{})})
 	archivePath := filepath.Join(srcDir, "export.tar.gz")
@@ -827,7 +827,7 @@ func TestImport_UnterminatedDestinationLastLine(t *testing.T) {
 	}
 
 	dstObj, dstMeta, _ := newTestEnv(t)
-	existing, _ := json.Marshal(stashEntry("ffeedd001122334455667788990011aa", []string{}))
+	existing, _ := json.Marshal(stashEntry("ffeedd001122334455667788990011aa00000000000000000000000000000000", []string{}))
 	dst := append(metadata.NewLogHeader(time.Now()).Line(), existing...) // no final newline
 	if err := os.WriteFile(filepath.Join(dstMeta, "log.json"), dst, 0644); err != nil {
 		t.Fatal(err)

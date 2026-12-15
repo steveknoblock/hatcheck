@@ -250,7 +250,7 @@ func TestFetchHandler_MissingHash(t *testing.T) {
 
 func TestFetchHandler_NotFound(t *testing.T) {
 	store, _, _, _ := newTestEnv(t)
-	hash := "aabbccddeeff00112233445566778899"
+	hash := "aabbccddeeff0011223344556677889900000000000000000000000000000000"
 
 	req := httptest.NewRequest(http.MethodGet, "/fetch?hash="+hash, nil)
 	w := httptest.NewRecorder()
@@ -365,8 +365,8 @@ func TestNamespacesHandler_Empty(t *testing.T) {
 
 func TestNamespacesHandler_WithNames(t *testing.T) {
 	_, _, _, meta := newTestEnv(t)
-	meta.AppendNameCreate("bob/my-doc", "aabbcc001122334455667788990011aa")
-	meta.AppendNameCreate("alice/her-doc", "bbccdd112233445566778899001122bb")
+	meta.AppendNameCreate("bob/my-doc", "aabbcc001122334455667788990011aa00000000000000000000000000000000")
+	meta.AppendNameCreate("alice/her-doc", "bbccdd112233445566778899001122bb00000000000000000000000000000000")
 
 	req := httptest.NewRequest(http.MethodGet, "/namespaces", nil)
 	w := httptest.NewRecorder()
@@ -395,9 +395,9 @@ func TestNamesHandler_MissingNamespace(t *testing.T) {
 
 func TestNamesHandler_ReturnsNamesInNamespace(t *testing.T) {
 	_, _, _, meta := newTestEnv(t)
-	meta.AppendNameCreate("bob/my-doc", "aabbcc001122334455667788990011aa")
-	meta.AppendNameCreate("bob/other-doc", "bbccdd112233445566778899001122bb")
-	meta.AppendNameCreate("alice/her-doc", "ccddee223344556677889900112233cc")
+	meta.AppendNameCreate("bob/my-doc", "aabbcc001122334455667788990011aa00000000000000000000000000000000")
+	meta.AppendNameCreate("bob/other-doc", "bbccdd112233445566778899001122bb00000000000000000000000000000000")
+	meta.AppendNameCreate("alice/her-doc", "ccddee223344556677889900112233cc00000000000000000000000000000000")
 
 	req := httptest.NewRequest(http.MethodGet, "/names?namespace=bob", nil)
 	w := httptest.NewRecorder()
@@ -412,7 +412,7 @@ func TestNamesHandler_ReturnsNamesInNamespace(t *testing.T) {
 
 func TestNamesHandler_PrefixStripped(t *testing.T) {
 	_, _, _, meta := newTestEnv(t)
-	meta.AppendNameCreate("bob/my-doc", "aabbcc001122334455667788990011aa")
+	meta.AppendNameCreate("bob/my-doc", "aabbcc001122334455667788990011aa00000000000000000000000000000000")
 
 	req := httptest.NewRequest(http.MethodGet, "/names?namespace=bob", nil)
 	w := httptest.NewRecorder()
@@ -489,7 +489,7 @@ func TestNamesHandler_IncludesKind(t *testing.T) {
 
 func TestNameHandler_CreateNew(t *testing.T) {
 	_, _, _, meta := newTestEnv(t)
-	hash := "aabbcc001122334455667788990011aa"
+	hash := "aabbcc001122334455667788990011aa00000000000000000000000000000000"
 
 	req := httptest.NewRequest(http.MethodPost,
 		"/name?namespace=bob&label=my-doc&hash="+hash, nil)
@@ -506,8 +506,8 @@ func TestNameHandler_CreateNew(t *testing.T) {
 
 func TestNameHandler_UpdateExisting(t *testing.T) {
 	_, _, _, meta := newTestEnv(t)
-	hash := "bbccdd112233445566778899001122bb"
-	meta.AppendNameCreate("bob/my-doc", "aabbcc001122334455667788990011aa")
+	hash := "bbccdd112233445566778899001122bb00000000000000000000000000000000"
+	meta.AppendNameCreate("bob/my-doc", "aabbcc001122334455667788990011aa00000000000000000000000000000000")
 
 	req := httptest.NewRequest(http.MethodPost,
 		"/name?namespace=bob&label=my-doc&hash="+hash, nil)
@@ -538,7 +538,7 @@ func TestNameHandler_MissingParams(t *testing.T) {
 
 func TestNameHandler_WrongHash(t *testing.T) {
 	_, _, _, meta := newTestEnv(t)
-	hash := "aabbcc001122334455667788990011aa"
+	hash := "aabbcc001122334455667788990011aa00000000000000000000000000000000"
 
 	req := httptest.NewRequest(http.MethodPost,
 		"/name?namespace=bob&label=my-doc&hash="+hash, nil)
@@ -555,7 +555,7 @@ func TestNameHandler_WrongHash(t *testing.T) {
 func TestCollectionHandler_Success(t *testing.T) {
 	store, _, _, meta := newTestEnv(t)
 
-	body := `["aabbcc001122334455667788990011aa","bbccdd112233445566778899001122bb"]`
+	body := `["aabbcc001122334455667788990011aa00000000000000000000000000000000","bbccdd112233445566778899001122bb00000000000000000000000000000000"]`
 	req := httptest.NewRequest(http.MethodPost, "/collection", strings.NewReader(body))
 	w := httptest.NewRecorder()
 	collectionHandler(w, req, store, meta, serverTestKey, testConfig(), vrEmpty())

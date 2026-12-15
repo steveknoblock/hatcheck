@@ -131,6 +131,10 @@ func fetchHandler(w http.ResponseWriter, req *http.Request, store *cas.Store, vr
 		http.Error(w, "missing hash parameter", http.StatusBadRequest)
 		return
 	}
+	if !cas.ValidHash(hash) {
+		http.Error(w, "hash must be 64 lowercase hex characters", http.StatusBadRequest)
+		return
+	}
 
 	// Verify the capability covers the requested hash.
 	// A wildcard hash "*" grants access to all objects.
@@ -273,6 +277,10 @@ func nameHandler(w http.ResponseWriter, req *http.Request, meta *metadata.Store,
 		http.Error(w, "missing namespace, label, or hash parameter", http.StatusBadRequest)
 		return
 	}
+	if !cas.ValidHash(hash) {
+		http.Error(w, "hash must be 64 lowercase hex characters", http.StatusBadRequest)
+		return
+	}
 
 	// Verify the capability covers the named hash.
 	// A wildcard hash "*" grants access to all objects.
@@ -317,6 +325,12 @@ func collectionHandler(w http.ResponseWriter, req *http.Request, store *cas.Stor
 	if err := json.Unmarshal(body, &hashes); err != nil {
 		http.Error(w, "body must be a JSON array of hash strings", http.StatusBadRequest)
 		return
+	}
+	for _, h := range hashes {
+		if !cas.ValidHash(h) {
+			http.Error(w, "body must be a JSON array of hashes, each 64 lowercase hex characters", http.StatusBadRequest)
+			return
+		}
 	}
 
 	content := string(body)

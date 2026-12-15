@@ -89,6 +89,10 @@ Objects in `objects/` are written the same way as whole-file rewrites of the log
 - An archive entry under `objects/` is accepted only if it is a regular file named `objects/<2 hex>/<hex>`. Anything else stops the import, so an archive cannot write outside the store.
 - The imported log entries are appended in one write and flushed. If that fails they are cut off again. Objects already written stay, and are harmless.
 
+## Hashes as paths
+
+An object's path is built from its hash, so a hash from outside must be exactly 64 lowercase hex characters (`cas.ValidHash`). This is checked by fetch, by the name and collection endpoints, and when export follows references inside stored objects.
+
 ## Not protected
 
 - **Records of issued capabilities are not flushed.** A power cut can lose the latest ones. The capabilities still work, but may be missing from listings.

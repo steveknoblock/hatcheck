@@ -31,7 +31,7 @@ const manifestVersion = "1"
 
 // objectEntryName matches the archive path of an object: two hex characters
 // of its hash as the directory and the rest as the file name.
-var objectEntryName = regexp.MustCompile(`^objects/[0-9a-f]{2}/[0-9a-f]+$`)
+var objectEntryName = regexp.MustCompile(`^objects/[0-9a-f]{2}/[0-9a-f]{62}$`)
 
 // syncLog flushes the log to disk. Tests replace it to make a flush fail.
 var syncLog = (*os.File).Sync
@@ -398,6 +398,10 @@ func traverse(hash, objPath string, visited map[string]bool) error {
 	var collection []string
 	if err := json.Unmarshal([]byte(content), &collection); err == nil {
 		for _, h := range collection {
+			// A JSON array of other strings is just content.
+			if !cas.ValidHash(h) {
+				continue
+			}
 			if err := traverse(h, objPath, visited); err != nil {
 				return err
 			}
@@ -411,12 +415,12 @@ func traverse(hash, objPath string, visited map[string]bool) error {
 		To   string `json:"to"`
 	}
 	if err := json.Unmarshal([]byte(content), &relation); err == nil {
-		if relation.From != "" {
+		if cas.ValidHash(relation.From) {
 			if err := traverse(relation.From, objPath, visited); err != nil {
 				return err
 			}
 		}
-		if relation.To != "" {
+		if cas.ValidHash(relation.To) {
 			if err := traverse(relation.To, objPath, visited); err != nil {
 				return err
 			}
@@ -430,6 +434,10 @@ func traverse(hash, objPath string, visited map[string]bool) error {
 
 // readObject reads the content of a CAS object by hash.
 func readObject(hash, objPath string) (string, error) {
+	// Hashes reach here from names and from inside stored objects.
+	if !cas.ValidHash(hash) {
+		return "", fmt.Errorf("reading object: not a hash: %q", hash)
+	}
 	shard := hash[0:2]
 	file := hash[2:]
 	path := filepath.Join(objPath, shard, file)

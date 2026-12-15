@@ -129,7 +129,10 @@ func runStash(args []string, objPath, metaPath string) {
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "warning: could not load metadata store: %v\n", err)
 	} else {
-		meta.AppendStash(hash, len(content), content)
+		if err := meta.AppendStash(hash, len(content), content); err != nil {
+			fmt.Fprintf(os.Stderr, "error: stored %s but could not record it: %v\n", hash, err)
+			os.Exit(1)
+		}
 	}
 
 	fmt.Println(hash)

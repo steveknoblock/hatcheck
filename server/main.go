@@ -66,8 +66,10 @@ func stashAndIssue(
 		return "", metadata.CapabilityPayload{}, fmt.Errorf("failed to stash content: %w", err)
 	}
 
+	// Content the log does not mention has no tags, name or relation, so a
+	// save that cannot be recorded is a failed save.
 	if err := appendMeta(hash); err != nil {
-		log.Printf("warning: failed to append metadata for %s: %v", hash, err)
+		return "", metadata.CapabilityPayload{}, fmt.Errorf("failed to record %s: %w", hash, err)
 	}
 
 	email = resolveEmail(meta, principal, email)

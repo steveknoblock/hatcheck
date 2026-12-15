@@ -27,6 +27,9 @@ type Store struct {
 	// milliseconds per call once the log holds tens of thousands of entries).
 	// Guarded by mu, like Log.
 	tagsByHash map[string][]string
+
+	// damaged is set if a failed append could not be undone. Guarded by mu.
+	damaged error
 }
 
 func New(metaPath string, indexes ...Index) (*Store, error) {
@@ -334,14 +337,16 @@ func (s *Store) migrateToNDJSON(original []byte) error {
 }
 
 // appendBatchLines writes one or more entries to the log file as NDJSON
-// lines using a single Write() call. A single Write() either fully
-// succeeds or fails — the OS doesn't partially commit one write() syscall
-// — so this is what makes a multi-entry append atomic at the syscall
-// level, the same way a single-entry append already was. Cost is
-// proportional to the size of the entries being written, not the size of
-// the log.
+// lines using a single Write() call, and flushes them to disk. If either
+// fails, nothing is left in the file. Cost is proportional to the size of the
+// entries being written, not the size of the log.
 func (s *Store) appendBatchLines(entries []Entry) error {
+	if s.damaged != nil {
+		return fmt.Errorf("metadata log is not accepting entries until the server is restarted: %w", s.damaged)
+	}
+
 	var buf bytes.Buffer
+	flush := false
 	for _, entry := range entries {
 		data, err := json.Marshal(entry)
 		if err != nil {
@@ -349,6 +354,12 @@ func (s *Store) appendBatchLines(entries []Entry) error {
 		}
 		buf.Write(data)
 		buf.WriteByte('\n')
+		// A record that a capability was issued is not flushed: one is
+		// written for reads too, and a capability is verified by its
+		// signature, so losing the record does not lock anyone out.
+		if entry.Op != OpCapability {
+			flush = true
+		}
 	}
 
 	f, err := os.OpenFile(s.logPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
@@ -357,9 +368,29 @@ func (s *Store) appendBatchLines(entries []Entry) error {
 	}
 	defer f.Close()
 
+	info, err := f.Stat()
+	if err != nil {
+		return err
+	}
+
 	_, err = f.Write(buf.Bytes())
-	return err
+	if err == nil && flush {
+		err = syncLog(f)
+	}
+	if err != nil {
+		// The caller will be told this failed, so take back whatever part
+		// got written. A partial line left in place would be joined to the
+		// next entry and make the log unreadable.
+		if terr := f.Truncate(info.Size()); terr != nil {
+			s.damaged = fmt.Errorf("could not undo a failed append (%v): %w", terr, err)
+		}
+		return err
+	}
+	return nil
 }
+
+// syncLog flushes the log to disk. Tests replace it to make a flush fail.
+var syncLog = (*os.File).Sync
 
 // noteStashTags records a stash entry's tags in tagsByHash. Entries that are
 // not stashes, or whose payload cannot be parsed, are ignored — the same
@@ -424,8 +455,7 @@ func (s *Store) append(entry Entry) error {
 // caller-visible window where only some of the entries exist.
 //
 // The lock is held for the whole batch, so no other write can interleave
-// with it, and the single underlying Write() call inside appendBatchLines
-// means a partial write can't happen at the syscall level either.
+// with it, and a write that fails partway is cut off again.
 func (s *Store) AppendBatch(entries []Entry) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

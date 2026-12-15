@@ -78,9 +78,15 @@ Objects in `objects/` are written the same way as whole-file rewrites of the log
 - Stashing content that is already stored rewrites nothing. If the stored file is damaged, stashing the same content again replaces it.
 - A crash can leave a `.tmp-*` file behind. It is ignored, and safe to delete when the server is stopped.
 
+## Flushing appends
+
+- Every append is flushed to disk before it is reported as done, except records that a capability was issued.
+- If the write or the flush fails, the partial entry is cut off again and the request fails. If it cannot be cut off, the store takes no more entries until the server is restarted, which repairs the log.
+- A stash, collection or relation whose entry cannot be recorded is reported as failed. The object stays in `objects/`, and saving again records it.
+
 ## Not protected
 
-- **Recent appends are not flushed to disk.** Appends do not call `Sync()`. After a power cut or forced shutdown, the last few seconds of entries can be lost. The file is still consistent. Syncing every append would make the log durable at some cost in write speed.
+- **Records of issued capabilities are not flushed.** A power cut can lose the latest ones. The capabilities still work, but may be missing from listings.
 - **Entries have no checksums.** A damaged line that is still valid JSON, from disk rot or a hand edit, loads without complaint.
 - **Mid-file corruption needs manual repair.** The server refuses to start and leaves the file as it was. Restore from a backup or repair the line by hand.
 - **No file lock has been verified.** The store's mutex covers one process. If the CLI and the server could write the log at the same moment, their appends could interleave.

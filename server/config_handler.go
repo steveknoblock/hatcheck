@@ -29,6 +29,7 @@ type configResponse struct {
 	CapabilityExpiry  string        `json:"capability_expiry"`
 	BootstrapTokenSet bool          `json:"bootstrap_token_set"`
 	RateLimits        rateLimitsMap `json:"rate_limits"`
+	Apps              []string      `json:"apps"` // registered app names; keys are never shown
 	Stats             configStats   `json:"stats"`
 }
 
@@ -36,6 +37,8 @@ type rateLimitsMap struct {
 	Read  rateLimitInfo `json:"read"`
 	Write rateLimitInfo `json:"write"`
 	Admin rateLimitInfo `json:"admin"`
+	// Ceiling is the server-wide limit shared by every user, app and pool.
+	Ceiling rateLimitInfo `json:"ceiling"`
 }
 
 type configStats struct {
@@ -82,10 +85,12 @@ func configHandler(w http.ResponseWriter, req *http.Request, cfg Config, store *
 		CapabilityExpiry:  cfg.CapabilityExpiry.String(),
 		BootstrapTokenSet: cfg.BootstrapToken != "",
 		RateLimits: rateLimitsMap{
-			Read:  rateLimitInfo{Interval: rateLimitIntervalString(cfg.RateReadTokens), Burst: cfg.RateReadBurst},
-			Write: rateLimitInfo{Interval: rateLimitIntervalString(cfg.RateWriteTokens), Burst: cfg.RateWriteBurst},
-			Admin: rateLimitInfo{Interval: rateLimitIntervalString(cfg.RateAdminTokens), Burst: cfg.RateAdminBurst},
+			Read:    rateLimitInfo{Interval: rateLimitIntervalString(cfg.RateReadTokens), Burst: cfg.RateReadBurst},
+			Write:   rateLimitInfo{Interval: rateLimitIntervalString(cfg.RateWriteTokens), Burst: cfg.RateWriteBurst},
+			Admin:   rateLimitInfo{Interval: rateLimitIntervalString(cfg.RateAdminTokens), Burst: cfg.RateAdminBurst},
+			Ceiling: rateLimitInfo{Interval: rateLimitIntervalString(cfg.RateCeilingTokens), Burst: cfg.RateCeilingBurst},
 		},
+		Apps: cfg.AppKeys.Names(),
 		Stats: configStats{
 			ObjectCount:     len(objects),
 			CapabilityCount: len(meta.AllCapabilities()),

@@ -33,12 +33,14 @@ type VerifiedRequest struct {
     Capability metadata.CapabilityPayload
     Principal  string
     Email      string
+    App        string
 }
 ```
 
 Carries verified identity and capability through the middleware chain into the inner handler. It is passed by value so each handler receives its own copy.
 
 - **`Principal`** and **`Email`** are always set by `RequireAuth` after JWT validation.
+- **`App`** is the application the request came from, set by `RequireAuth` from the `X-App-Key` header (`direct` when there is none). It is used for rate limiting only and grants no access.
 - **`Capability`** is set by `Protect` after the capability token is verified. It is zero-valued for routes that do not go through `Protect`.
 
 ---

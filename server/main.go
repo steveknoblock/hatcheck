@@ -742,7 +742,7 @@ func main() {
 		log.Fatalf("failed to initialise auth client: %v", err)
 	}
 
-	am := &AuthMiddleware{Client: authClient, Allowed: cfg.AllowedUsers}
+	am := &AuthMiddleware{Client: authClient, Allowed: cfg.AllowedUsers, Apps: cfg.AppKeys}
 	rl := NewRateLimiters(cfg)
 
 	registerRoutes(store, meta, am, cm, rl, authClient, cfg)

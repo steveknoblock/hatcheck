@@ -90,15 +90,34 @@ The `objects/` and `metadata/` directories are created automatically on first ru
 
 ### Optional — rate limiting
 
-Three independent token-bucket pools, keyed per authenticated user (see `server/ratelimit.go`):
+Three independent token-bucket pools. Each is counted separately for every (application, user) pair, so one busy user or one busy application cannot use up another's allowance (see `server/ratelimit.go`):
 
 | Pool    | Routes                                                                                          | Interval env var                | Burst env var                | Default |
 |---------|--------------------------------------------------------------------------------------------------|----------------------------------|--------------------------------|---------|
-| Read    | `/fetch`, `/list`, `/query`, `/namespaces`, `/names`, `/relations`, `/tags`, `/dates`, `/export` | `HATCHECK_RATE_READ_INTERVAL`   | `HATCHECK_RATE_READ_BURST`    | 1s / 30 |
-| Write   | `/stash`, `/collection`, `/relation`, `/name`, `/import`                                        | `HATCHECK_RATE_WRITE_INTERVAL`  | `HATCHECK_RATE_WRITE_BURST`   | 5s / 4  |
+| Read    | `/fetch`, `/list`, `/query`, `/namespaces`, `/names`, `/relations`, `/tags`, `/dates`, `/export` | `HATCHECK_RATE_READ_INTERVAL`   | `HATCHECK_RATE_READ_BURST`    | 20ms / 200 |
+| Write   | `/stash`, `/collection`, `/relation`, `/name`, `/import`                                        | `HATCHECK_RATE_WRITE_INTERVAL`  | `HATCHECK_RATE_WRITE_BURST`   | 100ms / 50 |
 | Admin   | `/capability`, `/capability/revoke`, `/capabilities`, `/principals`, `/config`, `/role/*`        | `HATCHECK_RATE_ADMIN_INTERVAL`  | `HATCHECK_RATE_ADMIN_BURST`   | 1s / 20 |
+| Server-wide ceiling | every route above, all users and applications together              | `HATCHECK_RATE_CEILING_INTERVAL` | `HATCHECK_RATE_CEILING_BURST` | 1ms / 2000 |
 
 Interval values are Go durations (e.g. `1s`, `30s`, `500ms`); burst values are integers. All defaults are visible to an admin at runtime via `GET /config`.
+
+The read and write defaults are estimates, not measurements. Opening one page of 50 posts in Deep takes a little over 100 reads, so a read limit of 1/second with a burst of 30 (the earlier default) made most of a page fail. Raise or lower them with the variables above and restart the server.
+
+The ceiling is a backstop so that many users together cannot overwhelm the server. A client that is over its own limit is turned away without using any of it. `HATCHECK_RATE_CEILING_INTERVAL=0s` turns the ceiling off.
+
+When a request is refused the server answers `429` with a `Retry-After` header in seconds; well-behaved clients wait that long and try again.
+
+### Optional — applications
+
+`HATCHECK_APP_KEYS` registers the applications that call Hatcheck on behalf of signed-in users, as comma-separated `name=key` pairs:
+
+```bash
+HATCHECK_APP_KEYS=deep=$(openssl rand -hex 24)
+```
+
+The application sends its key in an `X-App-Key` header on every call, along with the user's session. The key says only which application the request came from, so that the rate limits can be counted per application. **It grants no access**: the user still has to be signed in and on the allow list, and capabilities still decide what they may do. Requests with no key count as `direct` (the Hatcheck UI and scripts). A key that is not registered is refused with `401`, so a mistyped key is noticed.
+
+Names use lowercase letters, digits, `-` and `_` (`direct` is reserved). Keys must be at least 16 characters and different from each other. Treat them like other secrets: keep them out of chat and out of the Dropbox backups, and give each application only its own. `GET /config` lists the application names, never the keys.
 
 ### Example: run with required variables only, everything else defaulted
 

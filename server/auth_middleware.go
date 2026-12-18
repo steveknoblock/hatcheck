@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/steveknoblock/hatcheck/internal/allowlist"
+	"github.com/steveknoblock/hatcheck/internal/appkeys"
 	"github.com/steveknoblock/hatcheck/internal/auth"
 )
 
@@ -20,6 +21,10 @@ type AuthMiddleware struct {
 	Client *auth.Client
 	// Allowed is who may use the server. The zero value allows nobody.
 	Allowed allowlist.List
+	// Apps maps app keys to application names. The zero value has no
+	// applications: requests without a key are "direct" and any key is
+	// refused.
+	Apps appkeys.Registry
 }
 
 // RequireAuth validates the session JWT and builds a VerifiedRequest from
@@ -46,6 +51,18 @@ func (am *AuthMiddleware) RequireAuth(
 			return
 		}
 
+		// Which application is calling. This grants nothing; it only decides
+		// whose share of the rate limits the request counts against. A key
+		// that is present but unknown is refused rather than treated as
+		// direct, so a mistyped key is noticed instead of quietly sharing
+		// the direct allowance.
+		app, ok := am.Apps.Lookup(req.Header.Get(appkeys.Header))
+		if !ok {
+			log.Printf("refused request with an unknown app key")
+			http.Error(w, "unknown app key", http.StatusUnauthorized)
+			return
+		}
+
 		identity, err := am.Client.ValidateSessionJWT(req.Context(), sessionJWT)
 		if err != nil {
 			http.Error(w, "invalid or expired session", http.StatusUnauthorized)
@@ -64,6 +81,7 @@ func (am *AuthMiddleware) RequireAuth(
 		vr = VerifiedRequest{
 			Principal: identity.UserID,
 			Email:     identity.Email,
+			App:       app,
 		}
 
 		next(w, req, vr)

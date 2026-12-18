@@ -5,22 +5,31 @@ import (
 	"math"
 	"net/http"
 	"sync"
+	"time"
 
 	"golang.org/x/time/rate"
+
+	"github.com/steveknoblock/hatcheck/internal/appkeys"
 )
 
-// RateLimitMiddleware holds a per-user map of token bucket limiters.
-// Each limiter is keyed on the Principal field of the VerifiedRequest,
-// which RequireAuth sets after validating the session JWT.
+// RateLimitMiddleware holds a map of token bucket limiters, one for each
+// (app, user) pair, plus an optional server-wide ceiling shared by every
+// pool. A request is counted against its user's bucket inside its app, so
+// one busy user or one busy app cannot use up another's allowance.
+//
+// The app comes from the app key the request carried (see internal/appkeys),
+// or "direct" when it carried none. The user is vr.Principal, which
+// RequireAuth sets after validating the session JWT.
 type RateLimitMiddleware struct {
 	mu       sync.Mutex
 	limiters map[string]*rate.Limiter
 	tokens   rate.Limit // steady-state rate in requests per second
 	burst    int        // maximum burst size
+	ceiling  *rate.Limiter
 }
 
 // NewRateLimitMiddleware creates a RateLimitMiddleware with the given
-// steady-state rate and burst size.
+// steady-state rate and burst size and no server-wide ceiling.
 func NewRateLimitMiddleware(tokens rate.Limit, burst int) *RateLimitMiddleware {
 	return &RateLimitMiddleware{
 		limiters: make(map[string]*rate.Limiter),
@@ -29,30 +38,63 @@ func NewRateLimitMiddleware(tokens rate.Limit, burst int) *RateLimitMiddleware {
 	}
 }
 
-// limiterFor returns the rate.Limiter for the given user ID, creating
-// one if it does not already exist.
-func (rl *RateLimitMiddleware) limiterFor(userID string) *rate.Limiter {
+// limiterKey names the bucket a request counts against. A request that
+// never went through an app key check has no app and counts as direct.
+func limiterKey(vr VerifiedRequest) string {
+	app := vr.App
+	if app == "" {
+		app = appkeys.Direct
+	}
+	// NUL cannot appear in an app name or a user ID, so two different
+	// (app, user) pairs can never produce the same key.
+	return app + "\x00" + vr.Principal
+}
+
+// limiterFor returns the rate.Limiter for the given key, creating one if it
+// does not already exist.
+func (rl *RateLimitMiddleware) limiterFor(key string) *rate.Limiter {
 	rl.mu.Lock()
 	defer rl.mu.Unlock()
 
-	l, ok := rl.limiters[userID]
+	l, ok := rl.limiters[key]
 	if !ok {
 		l = rate.NewLimiter(rl.tokens, rl.burst)
-		rl.limiters[userID] = l
+		rl.limiters[key] = l
 	}
 	return l
+}
+
+// retryAfterSeconds turns a wait into a whole number of seconds for the
+// Retry-After header: at least 1, and a sane cap when the wait is unbounded.
+func retryAfterSeconds(d time.Duration) int {
+	if d <= 0 {
+		return 1
+	}
+	if d > time.Hour {
+		return 3600
+	}
+	return int(math.Ceil(d.Seconds()))
 }
 
 // checkLimit performs the rate limit check and sets response headers.
 // Returns true if the request is allowed, false if it was rejected.
 // On rejection the 429 response is written before returning false.
+//
+// The user's bucket is checked first, then the server-wide ceiling. Checking
+// the user first means a client that is already over its own limit is turned
+// away without touching the ceiling, so one abusive client cannot use up the
+// shared allowance and lock everyone else out; it can only take what its own
+// limit allows. The cost is that a request refused by the ceiling has already
+// used one of its user's tokens (the rate package cannot give back a token
+// that was granted immediately). That only happens while the server is
+// saturated, and the Retry-After header tells the client to wait.
 func (rl *RateLimitMiddleware) checkLimit(w http.ResponseWriter, vr VerifiedRequest) bool {
 	if vr.Principal == "" {
 		http.Error(w, "missing user identity", http.StatusUnauthorized)
 		return false
 	}
 
-	limiter := rl.limiterFor(vr.Principal)
+	limiter := rl.limiterFor(limiterKey(vr))
 	reservation := limiter.Reserve()
 
 	// Always set the limit and remaining headers.
@@ -61,17 +103,28 @@ func (rl *RateLimitMiddleware) checkLimit(w http.ResponseWriter, vr VerifiedRequ
 	w.Header().Set("X-RateLimit-Remaining", fmt.Sprintf("%d", remaining))
 
 	if !reservation.OK() || reservation.Delay() > 0 {
+		delay := reservation.Delay()
 		reservation.Cancel()
-		retryAfter := int(math.Ceil(reservation.Delay().Seconds()))
-		w.Header().Set("Retry-After", fmt.Sprintf("%d", retryAfter))
+		w.Header().Set("Retry-After", fmt.Sprintf("%d", retryAfterSeconds(delay)))
 		http.Error(w, "too many requests", http.StatusTooManyRequests)
 		return false
+	}
+
+	if rl.ceiling != nil {
+		shared := rl.ceiling.Reserve()
+		if !shared.OK() || shared.Delay() > 0 {
+			delay := shared.Delay()
+			shared.Cancel()
+			w.Header().Set("Retry-After", fmt.Sprintf("%d", retryAfterSeconds(delay)))
+			http.Error(w, "server busy, try again shortly", http.StatusTooManyRequests)
+			return false
+		}
 	}
 
 	return true
 }
 
-// Limit wraps a handler with rate limiting keyed on vr.Principal.
+// Limit wraps a handler with rate limiting keyed on vr.App and vr.Principal.
 // It sits between RequireAuth and Protect in the chain, using the
 // same func(w, req, vr VerifiedRequest) signature throughout.
 //
@@ -99,25 +152,25 @@ type RateLimiters struct {
 
 // NewRateLimiters constructs all three pools from Config, which resolves
 // each pool's steady-state rate and burst from its HATCHECK_RATE_* env var
-// (see config.go), falling back to the defaults documented there. Call once
-// from main().
+// (see config.go), falling back to the defaults documented there. All three
+// pools share one server-wide ceiling (HATCHECK_RATE_CEILING_*), a high
+// backstop so that many users together cannot overwhelm the server even
+// though each is within their own limit. Call once from main().
 //
-// The Read default burst was raised from 10 to 30 (config.go) after the Map
-// tab's treemap started tripping 429s on the second click: loadMapPanel
-// fires up to 2 × (1 + neighbor count) GET requests concurrently via
-// Promise.all for every navigation (relations + object-meta for the center,
-// plus the same pair per unique neighbor). A node with even a handful of
-// relations could burn through a burst of 10 in one click, leaving no
-// headroom to immediately click again. The UI-side fix (caching object-meta
-// and neighbor fan-out per hash, see loadMapPanel in ui/index.html) cuts
-// repeat-visit request volume close to zero, but a first-time visit to a
-// densely-connected object still needs real headroom here rather than
-// relying on caching alone. Still overridable per-deployment via
-// HATCHECK_RATE_READ_BURST / HATCHECK_RATE_READ_INTERVAL if 30 isn't enough.
+// Opening a notebook in Deep costs about two reads for every post on the
+// page, and the Map tab fires a burst of reads per click, so the per-user
+// Read limit has to be generous. The defaults are estimates, not
+// measurements; adjust them with the env vars once real use shows more.
 func NewRateLimiters(cfg Config) *RateLimiters {
+	ceiling := rate.NewLimiter(cfg.RateCeilingTokens, cfg.RateCeilingBurst)
+	pool := func(tokens rate.Limit, burst int) *RateLimitMiddleware {
+		rl := NewRateLimitMiddleware(tokens, burst)
+		rl.ceiling = ceiling
+		return rl
+	}
 	return &RateLimiters{
-		Read:  NewRateLimitMiddleware(cfg.RateReadTokens, cfg.RateReadBurst),
-		Write: NewRateLimitMiddleware(cfg.RateWriteTokens, cfg.RateWriteBurst),
-		Admin: NewRateLimitMiddleware(cfg.RateAdminTokens, cfg.RateAdminBurst),
+		Read:  pool(cfg.RateReadTokens, cfg.RateReadBurst),
+		Write: pool(cfg.RateWriteTokens, cfg.RateWriteBurst),
+		Admin: pool(cfg.RateAdminTokens, cfg.RateAdminBurst),
 	}
 }

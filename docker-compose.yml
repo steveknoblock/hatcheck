@@ -48,6 +48,11 @@ services:
       HATCHECK_RATE_WRITE_BURST: ${HATCHECK_RATE_WRITE_BURST:-}
       HATCHECK_RATE_ADMIN_INTERVAL: ${HATCHECK_RATE_ADMIN_INTERVAL:-}
       HATCHECK_RATE_ADMIN_BURST: ${HATCHECK_RATE_ADMIN_BURST:-}
+      HATCHECK_RATE_CEILING_INTERVAL: ${HATCHECK_RATE_CEILING_INTERVAL:-}
+      HATCHECK_RATE_CEILING_BURST: ${HATCHECK_RATE_CEILING_BURST:-}
+      # Applications that may identify themselves, as name=key pairs
+      # (see SETUP.md). Empty means none are registered.
+      HATCHECK_APP_KEYS: ${HATCHECK_APP_KEYS:-}
     volumes:
       # Named volumes so the CAS and metadata log survive container
       # recreation. The metadata log is the source of truth for names,

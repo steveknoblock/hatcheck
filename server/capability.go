@@ -21,12 +21,16 @@ type CapabilityMiddleware struct {
 
 // VerifiedRequest carries the verified identity and capability
 // through the middleware chain into the inner handler.
-// Principal and Email are always set by RequireAuth.
+// Principal, Email and App are always set by RequireAuth.
 // Capability is set by Protect if a capability token is present.
 type VerifiedRequest struct {
 	Capability metadata.CapabilityPayload
 	Principal  string
 	Email      string
+	// App is the application the request came from, taken from its app key,
+	// or "direct" when it sent none. It is used for rate limiting only and
+	// grants no access.
+	App string
 }
 
 // Protect wraps a handler with capability verification. It receives a

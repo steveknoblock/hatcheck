@@ -2,9 +2,11 @@
 
 ## Overview
 
-`ratelimit.go` implements per-user rate limiting for the Hatcheck server using a token bucket algorithm. It follows the same struct-with-methods middleware pattern as `AuthMiddleware` and `CapabilityMiddleware`, using the same `func(w, req, vr VerifiedRequest)` signature throughout the chain.
+`ratelimit.go` implements rate limiting, counted per application and user, for the Hatcheck server using a token bucket algorithm. It follows the same struct-with-methods middleware pattern as `AuthMiddleware` and `CapabilityMiddleware`, using the same `func(w, req, vr VerifiedRequest)` signature throughout the chain.
 
-The underlying token bucket implementation is provided by `golang.org/x/time/rate`, an official Go extended library. Rate limiting is keyed on `vr.Principal` — the authenticated Stytch user ID set by `RequireAuth` — so limits are enforced per user rather than per IP.
+The underlying token bucket implementation is provided by `golang.org/x/time/rate`, an official Go extended library. Each bucket is keyed on `vr.App` and `vr.Principal`: the application the request came from (from its `X-App-Key`, or `direct` when it sent none; see `internal/appkeys`) and the authenticated Stytch user ID. Both are set by `RequireAuth`, so limits are enforced per user inside each application rather than per IP, and one busy user or application cannot use up another's allowance. An app key grants no access; it only chooses the bucket.
+
+A server-wide ceiling, shared by all three pools, sits behind the per-user buckets as a backstop.
 
 ---
 
@@ -21,11 +23,12 @@ type RateLimitMiddleware struct {
 }
 ```
 
-Holds a per-user map of token bucket limiters and the configuration that applies to all limiters in this pool:
+Holds a map of token bucket limiters, one per (app, user) pair, and the configuration that applies to all limiters in this pool:
 
 - **`mu`** — mutex protecting concurrent access to the `limiters` map.
-- **`limiters`** — map from user ID to `rate.Limiter`. Entries are created lazily on first request.
+- **`limiters`** — map from `app + NUL + user ID` to `rate.Limiter`. Entries are created lazily on first request.
 - **`tokens`** — the steady-state refill rate expressed as a `rate.Limit` (requests per second). Set using `rate.Every(duration)` to express rates slower than one per second.
+- **`ceiling`** — the optional server-wide `rate.Limiter` shared by every pool (nil means none).
 - **`burst`** — the maximum number of tokens the bucket can hold. A user can make up to `burst` requests instantly before the steady-state rate kicks in.
 
 ---
@@ -70,11 +73,16 @@ Constructs all three pools from `cfg`, which resolves each pool's rate and burst
 
 | Pool    | Env vars                                              | Default sustained rate | Default burst |
 |---------|--------------------------------------------------------|-------------------------|----------------|
-| `Read`  | `HATCHECK_RATE_READ_INTERVAL` / `HATCHECK_RATE_READ_BURST`   | 1 request/second        | 30             |
-| `Write` | `HATCHECK_RATE_WRITE_INTERVAL` / `HATCHECK_RATE_WRITE_BURST` | 1 request/5 seconds     | 4              |
+| `Read`  | `HATCHECK_RATE_READ_INTERVAL` / `HATCHECK_RATE_READ_BURST`   | 1 request/20ms          | 200            |
+| `Write` | `HATCHECK_RATE_WRITE_INTERVAL` / `HATCHECK_RATE_WRITE_BURST` | 1 request/100ms         | 50             |
 | `Admin` | `HATCHECK_RATE_ADMIN_INTERVAL` / `HATCHECK_RATE_ADMIN_BURST` | 1 request/second        | 20             |
+| ceiling | `HATCHECK_RATE_CEILING_INTERVAL` / `HATCHECK_RATE_CEILING_BURST` | 1 request/ms        | 2000           |
 
-The Read default burst was raised from 10 to 30 after the Map tab's relations treemap started tripping 429s on the second click — `loadMapPanel` (in `ui/index.html`) fires up to `2 × (1 + neighbor count)` GET requests concurrently for every navigation. A UI-side fix caches object-meta and neighbor fan-out per hash to cut repeat-visit request volume, but a first-time visit to a densely-connected object still needs real headroom from this pool. Still overridable per-deployment via the env vars above.
+The Read and Write defaults are estimates, not measurements. Opening one page of 50 posts in Deep takes a little over 100 reads (content and metadata for each post, plus a few lookups), and the Map tab fires a burst of reads on every click, so the earlier defaults (Read 1/s burst 30, Write 1 per 5s burst 4) refused most of a page. Tune them with the env vars above.
+
+### Server-wide ceiling
+
+All three pools share one ceiling. The per-user check runs first: a client over its own limit is refused without touching the ceiling, so an abusive client cannot drain the shared allowance and lock everyone else out. Only a request that passes its own bucket is counted against the ceiling. A request the ceiling refuses has already used one of its user's tokens (the rate package cannot give back a token granted immediately); this only happens while the server is saturated.
 
 ---
 
@@ -83,10 +91,10 @@ The Read default burst was raised from 10 to 30 after the Map tab's relations tr
 ### `limiterFor` (private)
 
 ```go
-func (rl *RateLimitMiddleware) limiterFor(userID string) *rate.Limiter
+func (rl *RateLimitMiddleware) limiterFor(key string) *rate.Limiter
 ```
 
-Returns the `rate.Limiter` for the given user ID, creating one if it does not already exist. Protected by `sync.Mutex` for safe concurrent access.
+Returns the `rate.Limiter` for the given key (see `limiterKey`), creating one if it does not already exist. Protected by `sync.Mutex` for safe concurrent access.
 
 ---
 
@@ -130,7 +138,7 @@ Wraps an inner handler with rate limiting. Calls `checkLimit` and only calls thr
 Adapt → RequireAuth → Limit → Protect → handler
 ```
 
-`RequireAuth` must run first to populate `vr.Principal`, which `Limit` uses as the rate limiting key. `Protect` runs after so that rate limit tokens are not consumed by requests that would be rejected for capability reasons anyway.
+`RequireAuth` must run first to populate `vr.Principal` and `vr.App`, which `Limit` uses to choose the bucket. `Protect` runs after so that rate limit tokens are not consumed by requests that would be rejected for capability reasons anyway.
 
 ---
 

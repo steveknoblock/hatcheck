@@ -10,6 +10,7 @@ import (
 	"golang.org/x/time/rate"
 
 	"github.com/steveknoblock/hatcheck/internal/allowlist"
+	"github.com/steveknoblock/hatcheck/internal/appkeys"
 )
 
 // Config holds all server configuration loaded from environment variables.
@@ -28,15 +29,24 @@ type Config struct {
 	// Optional — identity and auth.
 	BootstrapToken string // HATCHECK_BOOTSTRAP_TOKEN
 
+	// Optional — which applications may identify themselves, as name=key
+	// pairs. Used for rate limiting only; a key grants no access.
+	AppKeys appkeys.Registry // HATCHECK_APP_KEYS
+
 	// Operational — tunable without changing authorization semantics.
 	CapabilityExpiry time.Duration // HATCHECK_CAPABILITY_EXPIRY (default: 8760h)
 
-	RateReadTokens  rate.Limit // HATCHECK_RATE_READ_INTERVAL (default: 1s)
-	RateReadBurst   int        // HATCHECK_RATE_READ_BURST    (default: 30)
-	RateWriteTokens rate.Limit // HATCHECK_RATE_WRITE_INTERVAL (default: 5s)
-	RateWriteBurst  int        // HATCHECK_RATE_WRITE_BURST   (default: 4)
+	// Per-user limits, counted separately for each (app, user) pair.
+	RateReadTokens  rate.Limit // HATCHECK_RATE_READ_INTERVAL (default: 20ms)
+	RateReadBurst   int        // HATCHECK_RATE_READ_BURST    (default: 200)
+	RateWriteTokens rate.Limit // HATCHECK_RATE_WRITE_INTERVAL (default: 100ms)
+	RateWriteBurst  int        // HATCHECK_RATE_WRITE_BURST   (default: 50)
 	RateAdminTokens rate.Limit // HATCHECK_RATE_ADMIN_INTERVAL (default: 1s)
 	RateAdminBurst  int        // HATCHECK_RATE_ADMIN_BURST   (default: 20)
+
+	// Server-wide ceiling shared by every user, app and pool. "0s" turns it off.
+	RateCeilingTokens rate.Limit // HATCHECK_RATE_CEILING_INTERVAL (default: 1ms)
+	RateCeilingBurst  int        // HATCHECK_RATE_CEILING_BURST    (default: 2000)
 }
 
 // LoadConfig reads configuration from environment variables and returns a
@@ -55,14 +65,19 @@ func LoadConfig() Config {
 		// Operational defaults.
 		CapabilityExpiry: envDuration("HATCHECK_CAPABILITY_EXPIRY", 365*24*time.Hour),
 
-		// Read burst raised from 10 to 30 — see NewRateLimiters in
-		// ratelimit.go for why (Map tab's per-neighbor request fan-out).
-		RateReadTokens: rate.Every(envDuration("HATCHECK_RATE_READ_INTERVAL", time.Second)),
-		RateReadBurst:  envInt("HATCHECK_RATE_READ_BURST", 30),
-		RateWriteTokens: rate.Every(envDuration("HATCHECK_RATE_WRITE_INTERVAL", 5*time.Second)),
-		RateWriteBurst:  envInt("HATCHECK_RATE_WRITE_BURST", 4),
+		// Read and write defaults were raised a long way (read from 1/s
+		// burst 30, write from 1 per 5s burst 4) because opening one page
+		// of a Deep notebook takes over a hundred reads. They are
+		// estimates; see NewRateLimiters in ratelimit.go.
+		RateReadTokens:  rate.Every(envDuration("HATCHECK_RATE_READ_INTERVAL", 20*time.Millisecond)),
+		RateReadBurst:   envInt("HATCHECK_RATE_READ_BURST", 200),
+		RateWriteTokens: rate.Every(envDuration("HATCHECK_RATE_WRITE_INTERVAL", 100*time.Millisecond)),
+		RateWriteBurst:  envInt("HATCHECK_RATE_WRITE_BURST", 50),
 		RateAdminTokens: rate.Every(envDuration("HATCHECK_RATE_ADMIN_INTERVAL", time.Second)),
 		RateAdminBurst:  envInt("HATCHECK_RATE_ADMIN_BURST", 20),
+
+		RateCeilingTokens: rate.Every(envDuration("HATCHECK_RATE_CEILING_INTERVAL", time.Millisecond)),
+		RateCeilingBurst:  envInt("HATCHECK_RATE_CEILING_BURST", 2000),
 	}
 
 	// Required — signing key must be set.
@@ -85,11 +100,20 @@ func LoadConfig() Config {
 		log.Printf("config: %d allowed user(s)", allowed.Len())
 	}
 
+	// Optional — registered applications. Keys are secrets and are never
+	// logged; the error message does not repeat them either.
+	apps, err := appkeys.Parse(os.Getenv("HATCHECK_APP_KEYS"))
+	if err != nil {
+		log.Fatalf("HATCHECK_APP_KEYS is not valid: %v (expected name=key,name=key; see SETUP.md)", err)
+	}
+	cfg.AppKeys = apps
+	log.Printf("config: apps=%v (requests with no app key count as %q)", apps.Names(), appkeys.Direct)
+
 	// Log resolved configuration (secrets omitted).
 	log.Printf("config: data=%s meta=%s ui=%s", cfg.ObjPath, cfg.MetaPath, cfg.UIPath)
 	log.Printf("config: capability_expiry=%s", cfg.CapabilityExpiry)
-	log.Printf("config: rate read_burst=%d write_burst=%d admin_burst=%d",
-		cfg.RateReadBurst, cfg.RateWriteBurst, cfg.RateAdminBurst)
+	log.Printf("config: rate read_burst=%d write_burst=%d admin_burst=%d ceiling_burst=%d",
+		cfg.RateReadBurst, cfg.RateWriteBurst, cfg.RateAdminBurst, cfg.RateCeilingBurst)
 	if cfg.BootstrapToken != "" {
 		log.Printf("config: bootstrap token set — disable after initial setup")
 	}

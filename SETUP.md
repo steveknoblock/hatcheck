@@ -155,6 +155,8 @@ Reading stays open to every signed-in user. Changing names does not:
 - An admin (someone presenting an admin capability) may change any name.
 - Names made before this rule, such as `deep/notebook/ideas`, belong to no user, so only an admin can change them.
 
+`GET /whoami` (a session is enough) returns the caller's own `user_id`, `email` and `app`. Applications use it to find which names are the signed-in user's without trusting anything the browser sends.
+
 Every new log entry also records its owner: the user who made it. Entries written earlier, and entries made by the local command line, have no owner. Relations carry their owner when they are read back (`GET /relations`), so an application can follow only the relations a particular user made.
 
 `POST /import` is a user action. Its names are placed under `<your user ID>/<archive source>/`, every imported entry is recorded as yours (whatever owner the archive claims is ignored), and only content is imported (stashes, collections, relations and names). Capabilities, revocations and role changes in an archive are dropped. To restore a whole store, an administrator uses the command line `hatcheck import`, which has none of these limits.

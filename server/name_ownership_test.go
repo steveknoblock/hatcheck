@@ -261,3 +261,25 @@ func TestImportHandlerNeedsAUser(t *testing.T) {
 		t.Errorf("import with no user: %d, want 401", w.Code)
 	}
 }
+
+func TestWhoamiReturnsTheCallersOwnIdentity(t *testing.T) {
+	w := httptest.NewRecorder()
+	whoamiHandler(w, httptest.NewRequest(http.MethodGet, "/whoami", nil),
+		VerifiedRequest{Principal: "alice", Email: "a@example.com", App: "deep"})
+	if w.Code != http.StatusOK {
+		t.Fatalf("status %d", w.Code)
+	}
+	var got map[string]string
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got["user_id"] != "alice" || got["email"] != "a@example.com" || got["app"] != "deep" {
+		t.Errorf("got %v", got)
+	}
+
+	w = httptest.NewRecorder()
+	whoamiHandler(w, httptest.NewRequest(http.MethodPost, "/whoami", nil), VerifiedRequest{Principal: "alice"})
+	if w.Code != http.StatusMethodNotAllowed {
+		t.Errorf("POST: %d, want 405", w.Code)
+	}
+}

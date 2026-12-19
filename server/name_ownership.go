@@ -1,6 +1,10 @@
 package main
 
-import "strings"
+import (
+	"encoding/json"
+	"net/http"
+	"strings"
+)
 
 // Who may change a name.
 //
@@ -31,7 +35,21 @@ func mayChangeName(vr VerifiedRequest, fullLabel string) bool {
 	return vr.Capability.Perm == PermAdmin || ownsName(vr.Principal, fullLabel)
 }
 
-// isAdmin reports whether the request presented an admin capability.
-func isAdmin(vr VerifiedRequest) bool {
-	return vr.Capability.Perm == PermAdmin
+// whoamiHandler tells a signed-in caller who the server knows them as, so an
+// application acting for the user can work out which names are theirs without
+// trusting anything the browser says. It needs a valid session and nothing
+// else, and it reveals nothing the caller does not already hold.
+//
+// GET /whoami
+func whoamiHandler(w http.ResponseWriter, req *http.Request, vr VerifiedRequest) {
+	if req.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]string{
+		"user_id": vr.Principal,
+		"email":   vr.Email,
+		"app":     vr.App,
+	})
 }

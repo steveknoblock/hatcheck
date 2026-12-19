@@ -72,6 +72,11 @@ func registerRoutes(
 	http.HandleFunc("/object-meta", Adapt(am.RequireAuth(rl.Read.Limit(cm.Protect(PermRead, func(w http.ResponseWriter, req *http.Request, vr VerifiedRequest) {
 		objectMetaHandler(w, req, meta, vr)
 	})))))
+	// GET /whoami needs a session only: it returns the caller's own user ID,
+	// which an application uses to find the caller's names.
+	http.HandleFunc("/whoami", Adapt(am.RequireAuth(rl.Read.Limit(func(w http.ResponseWriter, req *http.Request, vr VerifiedRequest) {
+		whoamiHandler(w, req, vr)
+	}))))
 	http.HandleFunc("/dates", Adapt(am.RequireAuth(rl.Read.Limit(cm.Protect(PermRead, func(w http.ResponseWriter, req *http.Request, vr VerifiedRequest) {
 		datesHandler(w, req, meta, vr)
 	})))))

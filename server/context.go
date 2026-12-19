@@ -82,7 +82,7 @@ func createContext(
 		if err != nil {
 			return "", metadata.CapabilityPayload{}, err
 		}
-		entries = append(entries, metadata.Entry{Op: metadata.OpRelation, Created: now, Payload: payload})
+		entries = append(entries, metadata.Entry{Op: metadata.OpRelation, Created: now, Owner: principal, Payload: payload})
 	}
 
 	colContent, err := json.Marshal(relHashes)
@@ -98,7 +98,7 @@ func createContext(
 	if err != nil {
 		return "", metadata.CapabilityPayload{}, err
 	}
-	entries = append(entries, metadata.Entry{Op: metadata.OpCollection, Created: now, Payload: colPayload})
+	entries = append(entries, metadata.Entry{Op: metadata.OpCollection, Created: now, Owner: principal, Payload: colPayload})
 
 	// Unlike stashAndIssue's warn-and-continue on metadata failures, a
 	// half-written Context is a corrupt structure with no clean recovery

@@ -16,8 +16,14 @@ import (
 
 // Entry is the envelope for every log event.
 type Entry struct {
-	Op      string          `json:"op"`
-	Created time.Time       `json:"created"`
+	Op      string    `json:"op"`
+	Created time.Time `json:"created"`
+	// Owner is the principal (user ID) who made the change. It is empty on
+	// entries written before ownership was recorded, and on entries made by
+	// the local command line, which has no signed-in user. Empty means
+	// "unowned", never "owned by everyone": the server lets only admins
+	// change what is unowned, and clients treat unowned entries as legacy.
+	Owner   string          `json:"owner,omitempty"`
 	Payload json.RawMessage `json:"payload"`
 }
 
@@ -54,6 +60,11 @@ type RelationPayload struct {
 	From string `json:"from"`
 	Rel  string `json:"rel"`
 	To   string `json:"to"`
+	// Owner is who recorded the relation. It is never part of what is
+	// written inside the log payload: the relation index fills it in from
+	// the entry's own owner when it is read back, so a payload that claims
+	// an owner cannot forge one.
+	Owner string `json:"owner,omitempty"`
 }
 
 // CapabilityPayload represents a capability granting a principal permission

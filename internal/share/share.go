@@ -183,12 +183,35 @@ func Export(objPath, metaPath, source, name, namespace, outPath string) error {
 	return nil
 }
 
+// ImportOptions limit what an import may do when it is made on behalf of a
+// signed-in user. The zero value is the unrestricted import used from the
+// command line by whoever runs the server.
+type ImportOptions struct {
+	// Owner, when set, is recorded as the owner of every imported log entry,
+	// replacing whatever owner the archive claimed. An archive is made by
+	// someone else, so what it says about who owns its entries is not
+	// believed.
+	Owner string
+	// NamePrefix is put in front of the manifest source on every imported
+	// name label, so a user's imports land under their own user ID.
+	NamePrefix string
+	// ContentOnly drops every entry that is not content: stashes,
+	// collections, relations and names. Capabilities, revocations and roles
+	// in an archive are never applied on a user's say-so.
+	ContentOnly bool
+}
+
 // Import unpacks a tar.gz archive into the destination CAS and metadata store.
 // The source from the manifest is used to prefix name labels.
 // Existing CAS objects are silently skipped. The destination log's header
 // is checked before anything is written, so an import into a store whose
 // log is in a newer format than this build understands changes nothing.
 func Import(archivePath, objPath, metaPath string) error {
+	return ImportWith(archivePath, objPath, metaPath, ImportOptions{})
+}
+
+// ImportWith is Import with the restrictions in opts.
+func ImportWith(archivePath, objPath, metaPath string, opts ImportOptions) error {
 	if err := checkDestinationLog(metaPath); err != nil {
 		return err
 	}
@@ -274,9 +297,12 @@ func Import(archivePath, objPath, metaPath string) error {
 		return nil
 	}
 
-	prefixed, err := prefixNameLabels(logEntries, manifest.Source)
+	prefixed, err := rewriteImported(logEntries, opts.NamePrefix+manifest.Source, opts)
 	if err != nil {
-		return fmt.Errorf("prefixing name labels: %w", err)
+		return fmt.Errorf("preparing log entries: %w", err)
+	}
+	if len(prefixed) == 0 {
+		return nil
 	}
 
 	if err := mergeLog(metaPath, prefixed); err != nil {
@@ -600,9 +626,25 @@ func readLog(metaPath string) ([]json.RawMessage, error) {
 
 // prefixNameLabels applies "<source>/" prefix to name-create and name-update labels.
 func prefixNameLabels(entries []json.RawMessage, source string) ([]json.RawMessage, error) {
+	return rewriteImported(entries, source, ImportOptions{})
+}
+
+// contentOps are the log operations a restricted import keeps.
+var contentOps = map[string]bool{
+	"stash": true, "collection": true, "relation": true,
+	"name-create": true, "name-update": true,
+}
+
+// rewriteImported prepares archive log entries for the destination log:
+// name labels get the prefix, entries are stamped with opts.Owner when it is
+// set, and with opts.ContentOnly anything that is not content is dropped.
+// Whatever owner an entry came with is discarded, so an archive can never
+// make entries look like someone else's.
+func rewriteImported(entries []json.RawMessage, source string, opts ImportOptions) ([]json.RawMessage, error) {
 	type envelope struct {
 		Op      string          `json:"op"`
 		Created time.Time       `json:"created"`
+		Owner   string          `json:"owner,omitempty"`
 		Payload json.RawMessage `json:"payload"`
 	}
 	type namePayload struct {
@@ -610,13 +652,17 @@ func prefixNameLabels(entries []json.RawMessage, source string) ([]json.RawMessa
 		Hash  string `json:"hash"`
 	}
 
-	result := make([]json.RawMessage, len(entries))
+	result := make([]json.RawMessage, 0, len(entries))
 
-	for i, raw := range entries {
+	for _, raw := range entries {
 		var env envelope
 		if err := json.Unmarshal(raw, &env); err != nil {
 			return nil, err
 		}
+		if opts.ContentOnly && !contentOps[env.Op] {
+			continue
+		}
+		env.Owner = opts.Owner
 
 		if env.Op == "name-create" || env.Op == "name-update" {
 			var p namePayload
@@ -635,7 +681,7 @@ func prefixNameLabels(entries []json.RawMessage, source string) ([]json.RawMessa
 		if err != nil {
 			return nil, err
 		}
-		result[i] = modified
+		result = append(result, modified)
 	}
 
 	return result, nil

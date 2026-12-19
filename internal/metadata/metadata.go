@@ -466,6 +466,11 @@ func (s *Store) AppendBatch(entries []Entry) error {
 // --- Append methods ---
 
 func (s *Store) AppendStash(hash string, size int, content string) error {
+	return s.AppendStashAs("", hash, size, content)
+}
+
+// AppendStashAs is AppendStash recording owner as who made the change.
+func (s *Store) AppendStashAs(owner, hash string, size int, content string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -481,11 +486,17 @@ func (s *Store) AppendStash(hash string, size int, content string) error {
 	return s.append(Entry{
 		Op:      OpStash,
 		Created: time.Now().UTC(),
+		Owner:   owner,
 		Payload: payload,
 	})
 }
 
 func (s *Store) AppendCollection(hash string, hashes []string) error {
+	return s.AppendCollectionAs("", hash, hashes)
+}
+
+// AppendCollectionAs is AppendCollection recording owner as who made the change.
+func (s *Store) AppendCollectionAs(owner, hash string, hashes []string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -500,11 +511,17 @@ func (s *Store) AppendCollection(hash string, hashes []string) error {
 	return s.append(Entry{
 		Op:      OpCollection,
 		Created: time.Now().UTC(),
+		Owner:   owner,
 		Payload: payload,
 	})
 }
 
 func (s *Store) AppendRelation(hash, from, rel, to string) error {
+	return s.AppendRelationAs("", hash, from, rel, to)
+}
+
+// AppendRelationAs is AppendRelation recording owner as who made the change.
+func (s *Store) AppendRelationAs(owner, hash, from, rel, to string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -521,11 +538,17 @@ func (s *Store) AppendRelation(hash, from, rel, to string) error {
 	return s.append(Entry{
 		Op:      OpRelation,
 		Created: time.Now().UTC(),
+		Owner:   owner,
 		Payload: payload,
 	})
 }
 
 func (s *Store) AppendNameCreate(label, hash string) error {
+	return s.AppendNameCreateAs("", label, hash)
+}
+
+// AppendNameCreateAs is AppendNameCreate recording owner as who made the change.
+func (s *Store) AppendNameCreateAs(owner, label, hash string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -547,11 +570,17 @@ func (s *Store) AppendNameCreate(label, hash string) error {
 	return s.append(Entry{
 		Op:      OpNameCreate,
 		Created: time.Now().UTC(),
+		Owner:   owner,
 		Payload: payload,
 	})
 }
 
 func (s *Store) AppendNameUpdate(label, hash string) error {
+	return s.AppendNameUpdateAs("", label, hash)
+}
+
+// AppendNameUpdateAs is AppendNameUpdate recording owner as who made the change.
+func (s *Store) AppendNameUpdateAs(owner, label, hash string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -577,6 +606,7 @@ func (s *Store) AppendNameUpdate(label, hash string) error {
 	return s.append(Entry{
 		Op:      OpNameUpdate,
 		Created: time.Now().UTC(),
+		Owner:   owner,
 		Payload: payload,
 	})
 }

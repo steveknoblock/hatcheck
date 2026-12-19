@@ -147,6 +147,18 @@ HATCHECK_RATE_READ_BURST=60 \
 
 ---
 
+### Who can change a name
+
+Reading stays open to every signed-in user. Changing names does not:
+
+- A user may create or repoint only names that start with their own user ID and a slash, such as `<user ID>/deep/notebook/ideas`. Anything else is refused with `403`, even if they hold a write capability for the content.
+- An admin (someone presenting an admin capability) may change any name.
+- Names made before this rule, such as `deep/notebook/ideas`, belong to no user, so only an admin can change them.
+
+Every new log entry also records its owner: the user who made it. Entries written earlier, and entries made by the local command line, have no owner. Relations carry their owner when they are read back (`GET /relations`), so an application can follow only the relations a particular user made.
+
+`POST /import` is a user action. Its names are placed under `<your user ID>/<archive source>/`, every imported entry is recorded as yours (whatever owner the archive claims is ignored), and only content is imported (stashes, collections, relations and names). Capabilities, revocations and role changes in an archive are dropped. To restore a whole store, an administrator uses the command line `hatcheck import`, which has none of these limits.
+
 ### Who can use the server
 
 Signing in proves who someone is. `HATCHECK_ALLOWED_USERS` says whether they may use this server: every request with a session is checked against it, and others get `403`. The server does not start without it.

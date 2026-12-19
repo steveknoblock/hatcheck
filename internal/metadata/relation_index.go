@@ -16,6 +16,8 @@ type RelationIndex struct {
 func NewRelationIndex() *RelationIndex {
 	return &RelationIndex{NewProjection("relation", Append,
 		On(OpRelation, func(e Entry, p RelationPayload) []Pair[RelationPayload] {
+			// The owner comes from the entry, never from the payload.
+			p.Owner = e.Owner
 			return []Pair[RelationPayload]{
 				{Key: "from:" + p.From, Value: p},
 				{Key: "to:" + p.To, Value: p},

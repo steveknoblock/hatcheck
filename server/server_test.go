@@ -434,7 +434,7 @@ func TestNamesHandler_IncludesKind(t *testing.T) {
 
 	leafHash := stashOne(t, store, meta, "a plain document")
 	nameReq := httptest.NewRequest(http.MethodPost,
-		"/name?namespace=bob&label=doc&hash="+leafHash, nil)
+		"/name?namespace=test-user&label=doc&hash="+leafHash, nil)
 	nameW := httptest.NewRecorder()
 	nameHandler(nameW, nameReq, meta, vrForHash(leafHash))
 	if nameW.Code != http.StatusOK {
@@ -452,14 +452,14 @@ func TestNamesHandler_IncludesKind(t *testing.T) {
 	json.Unmarshal(colW.Body.Bytes(), &colResult)
 
 	colNameReq := httptest.NewRequest(http.MethodPost,
-		"/name?namespace=bob&label=col&hash="+colResult.Hash, nil)
+		"/name?namespace=test-user&label=col&hash="+colResult.Hash, nil)
 	colNameW := httptest.NewRecorder()
 	nameHandler(colNameW, colNameReq, meta, vrForHash(colResult.Hash))
 	if colNameW.Code != http.StatusOK {
 		t.Fatalf("setup: failed to name collection: %d %s", colNameW.Code, colNameW.Body.String())
 	}
 
-	req := httptest.NewRequest(http.MethodGet, "/names?namespace=bob", nil)
+	req := httptest.NewRequest(http.MethodGet, "/names?namespace=test-user", nil)
 	w := httptest.NewRecorder()
 	namesHandler(w, req, meta, vrEmpty())
 
@@ -492,14 +492,14 @@ func TestNameHandler_CreateNew(t *testing.T) {
 	hash := "aabbcc001122334455667788990011aa00000000000000000000000000000000"
 
 	req := httptest.NewRequest(http.MethodPost,
-		"/name?namespace=bob&label=my-doc&hash="+hash, nil)
+		"/name?namespace=test-user&label=my-doc&hash="+hash, nil)
 	w := httptest.NewRecorder()
 	nameHandler(w, req, meta, vrForHash(hash))
 
 	if w.Code != http.StatusOK {
 		t.Errorf("expected 200, got %d: %s", w.Code, w.Body.String())
 	}
-	if !strings.Contains(w.Body.String(), "bob/my-doc") {
+	if !strings.Contains(w.Body.String(), "test-user/my-doc") {
 		t.Errorf("expected full label in response, got %q", w.Body.String())
 	}
 }
@@ -507,10 +507,10 @@ func TestNameHandler_CreateNew(t *testing.T) {
 func TestNameHandler_UpdateExisting(t *testing.T) {
 	_, _, _, meta := newTestEnv(t)
 	hash := "bbccdd112233445566778899001122bb00000000000000000000000000000000"
-	meta.AppendNameCreate("bob/my-doc", "aabbcc001122334455667788990011aa00000000000000000000000000000000")
+	meta.AppendNameCreate("test-user/my-doc", "aabbcc001122334455667788990011aa00000000000000000000000000000000")
 
 	req := httptest.NewRequest(http.MethodPost,
-		"/name?namespace=bob&label=my-doc&hash="+hash, nil)
+		"/name?namespace=test-user&label=my-doc&hash="+hash, nil)
 	w := httptest.NewRecorder()
 	nameHandler(w, req, meta, vrForHash(hash))
 
@@ -518,7 +518,7 @@ func TestNameHandler_UpdateExisting(t *testing.T) {
 		t.Errorf("expected 200, got %d", w.Code)
 	}
 
-	results := meta.Query("name", "bob/my-doc")
+	results := meta.Query("name", "test-user/my-doc")
 	if len(results) != 1 || results[0] != hash {
 		t.Errorf("expected updated hash, got %v", results)
 	}
@@ -541,7 +541,7 @@ func TestNameHandler_WrongHash(t *testing.T) {
 	hash := "aabbcc001122334455667788990011aa00000000000000000000000000000000"
 
 	req := httptest.NewRequest(http.MethodPost,
-		"/name?namespace=bob&label=my-doc&hash="+hash, nil)
+		"/name?namespace=test-user&label=my-doc&hash="+hash, nil)
 	w := httptest.NewRecorder()
 	nameHandler(w, req, meta, vrForHash("different-hash"))
 
@@ -993,7 +993,7 @@ func TestImportHandler_Success(t *testing.T) {
 	archive := makeArchive(t, "bob")
 	req := httptest.NewRequest(http.MethodPost, "/import", bytes.NewReader(archive))
 	w := httptest.NewRecorder()
-	importHandler(w, req, objPath, metaPath, vrEmpty())
+	importHandler(w, req, objPath, metaPath, vrForHash(""))
 
 	if w.Code != http.StatusOK {
 		t.Errorf("expected 200, got %d: %s", w.Code, w.Body.String())
@@ -1008,7 +1008,7 @@ func TestImportHandler_WrongMethod(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodGet, "/import", nil)
 	w := httptest.NewRecorder()
-	importHandler(w, req, objPath, metaPath, vrEmpty())
+	importHandler(w, req, objPath, metaPath, vrForHash(""))
 
 	if w.Code != http.StatusMethodNotAllowed {
 		t.Errorf("expected 405, got %d", w.Code)
@@ -1020,7 +1020,7 @@ func TestImportHandler_InvalidArchive(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodPost, "/import", strings.NewReader("not a tar.gz"))
 	w := httptest.NewRecorder()
-	importHandler(w, req, objPath, metaPath, vrEmpty())
+	importHandler(w, req, objPath, metaPath, vrForHash(""))
 
 	if w.Code != http.StatusInternalServerError {
 		t.Errorf("expected 500, got %d", w.Code)
@@ -1033,7 +1033,7 @@ func TestImportExportRoundTrip(t *testing.T) {
 	hash := stashOne(t, store, meta, "round trip content")
 
 	nameReq := httptest.NewRequest(http.MethodPost,
-		"/name?namespace=bob&label=roundtrip&hash="+hash, nil)
+		"/name?namespace=test-user&label=roundtrip&hash="+hash, nil)
 	nameW := httptest.NewRecorder()
 	nameHandler(nameW, nameReq, meta, vrForHash(hash))
 
@@ -1045,7 +1045,7 @@ func TestImportExportRoundTrip(t *testing.T) {
 	importReq := httptest.NewRequest(http.MethodPost, "/import",
 		bytes.NewReader(exportW.Body.Bytes()))
 	importW := httptest.NewRecorder()
-	importHandler(importW, importReq, objPath2, metaPath2, vrEmpty())
+	importHandler(importW, importReq, objPath2, metaPath2, vrForHash(""))
 
 	if importW.Code != http.StatusOK {
 		t.Fatalf("import failed: %s", importW.Body.String())

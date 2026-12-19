@@ -106,7 +106,7 @@ func stashHandler(w http.ResponseWriter, req *http.Request, store *cas.Store, me
 
 	hash, cap, err := stashAndIssue(store, meta, key, content, vr.Principal, vr.Email, cfg.CapabilityExpiry,
 		func(hash string) error {
-			return meta.AppendStash(hash, len(body), content)
+			return meta.AppendStashAs(vr.Principal, hash, len(body), content)
 		},
 	)
 	if err != nil {
@@ -291,10 +291,19 @@ func nameHandler(w http.ResponseWriter, req *http.Request, meta *metadata.Store,
 
 	fullLabel := namespace + "/" + label
 
+	// Having a write capability for the content is not enough: the name
+	// itself must be the caller's own (see name_ownership.go), or the
+	// caller must be an admin.
+	if !mayChangeName(vr, fullLabel) {
+		log.Printf("refused name change by %s: %s", vr.Principal, fullLabel)
+		http.Error(w, "you may change only names under "+vr.Principal+"/ (admins may change any)", http.StatusForbidden)
+		return
+	}
+
 	// Try to create the name. If it already exists, update it instead.
-	err := meta.AppendNameCreate(fullLabel, hash)
+	err := meta.AppendNameCreateAs(vr.Principal, fullLabel, hash)
 	if err != nil {
-		err = meta.AppendNameUpdate(fullLabel, hash)
+		err = meta.AppendNameUpdateAs(vr.Principal, fullLabel, hash)
 	}
 	if err != nil {
 		http.Error(w, "failed to record name: "+err.Error(), http.StatusInternalServerError)
@@ -337,7 +346,7 @@ func collectionHandler(w http.ResponseWriter, req *http.Request, store *cas.Stor
 
 	hash, cap, err := stashAndIssue(store, meta, key, content, vr.Principal, vr.Email, cfg.CapabilityExpiry,
 		func(hash string) error {
-			return meta.AppendCollection(hash, hashes)
+			return meta.AppendCollectionAs(vr.Principal, hash, hashes)
 		},
 	)
 	if err != nil {
@@ -382,7 +391,7 @@ func relationHandler(w http.ResponseWriter, req *http.Request, store *cas.Store,
 
 	hash, cap, err := stashAndIssue(store, meta, key, content, vr.Principal, vr.Email, cfg.CapabilityExpiry,
 		func(hash string) error {
-			return meta.AppendRelation(hash, rel.From, rel.Rel, rel.To)
+			return meta.AppendRelationAs(vr.Principal, hash, rel.From, rel.Rel, rel.To)
 		},
 	)
 	if err != nil {
@@ -594,6 +603,11 @@ func importHandler(w http.ResponseWriter, req *http.Request, objPath, metaPath s
 		return
 	}
 
+	if vr.Principal == "" {
+		http.Error(w, "missing user identity", http.StatusUnauthorized)
+		return
+	}
+
 	tmp, err := os.CreateTemp("", "hatcheck-import-*.tar.gz")
 	if err != nil {
 		http.Error(w, "failed to create temp file", http.StatusInternalServerError)
@@ -608,7 +622,17 @@ func importHandler(w http.ResponseWriter, req *http.Request, objPath, metaPath s
 	}
 	tmp.Close()
 
-	if err := share.Import(tmp.Name(), objPath, metaPath); err != nil {
+	// An import over HTTP is made by a signed-in user, so it can only add
+	// content, under that user's own name prefix, recorded as theirs. The
+	// route does not check for an admin capability, so every caller is
+	// treated this way; an administrator restoring everything uses the
+	// command line, which has no such limits.
+	opts := share.ImportOptions{
+		Owner:       vr.Principal,
+		NamePrefix:  vr.Principal + "/",
+		ContentOnly: true,
+	}
+	if err := share.ImportWith(tmp.Name(), objPath, metaPath, opts); err != nil {
 		http.Error(w, "import failed: "+err.Error(), http.StatusInternalServerError)
 		return
 	}

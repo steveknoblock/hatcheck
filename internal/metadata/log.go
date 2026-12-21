@@ -23,7 +23,16 @@ type Entry struct {
 	// the local command line, which has no signed-in user. Empty means
 	// "unowned", never "owned by everyone": the server lets only admins
 	// change what is unowned, and clients treat unowned entries as legacy.
-	Owner   string          `json:"owner,omitempty"`
+	Owner string `json:"owner,omitempty"`
+	// Origin says where the entry came from when it did not originate in
+	// this store: an import or a share sets it to the (cleaned) name of the
+	// source, such as "alice-notes". It is empty for everything made here,
+	// and for entries that predate the field, so existing data reads as the
+	// user's own. Nothing that arrives in an archive is believed on this
+	// point: an import discards whatever origin an entry claimed and stamps
+	// its own. Logs written before this field existed load unchanged, and
+	// older builds ignore it.
+	Origin  string          `json:"origin,omitempty"`
 	Payload json.RawMessage `json:"payload"`
 }
 

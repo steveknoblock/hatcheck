@@ -28,6 +28,12 @@ type Store struct {
 	// Guarded by mu, like Log.
 	tagsByHash map[string][]string
 
+	// originByHash maps a hash to where its content came from: "" if any
+	// stash entry for it was made here, otherwise the origin of the first
+	// stash entry. Own wins, so importing something you already had does not
+	// move it out of your own data. Guarded by mu, like Log.
+	originByHash map[string]string
+
 	// damaged is set if a failed append could not be undone. Guarded by mu.
 	damaged error
 }
@@ -42,7 +48,8 @@ func New(metaPath string, indexes ...Index) (*Store, error) {
 		indexes:  indexes,
 		indexMap: make(map[string]Index),
 
-		tagsByHash: make(map[string][]string),
+		tagsByHash:   make(map[string][]string),
+		originByHash: make(map[string]string),
 	}
 	for _, idx := range indexes {
 		s.indexMap[idx.Name()] = idx
@@ -406,6 +413,18 @@ func (s *Store) noteStashTags(entry Entry) {
 		return
 	}
 	s.tagsByHash[p.Hash] = p.Tags
+	if prev, seen := s.originByHash[p.Hash]; !seen || (prev != "" && entry.Origin == "") {
+		s.originByHash[p.Hash] = entry.Origin
+	}
+}
+
+// OriginOf says where the content with this hash came from: "" for content
+// made here (or not known at all), otherwise the source it was imported
+// from. It is a map lookup.
+func (s *Store) OriginOf(hash string) string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.originByHash[hash]
 }
 
 func (s *Store) buildIndexes() {

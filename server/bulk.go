@@ -66,6 +66,7 @@ type bulkLogLine struct {
 	Op      string          `json:"op"`
 	Created time.Time       `json:"created"`
 	Owner   string          `json:"owner,omitempty"`
+	Origin  string          `json:"origin,omitempty"`
 	Payload json.RawMessage `json:"payload"`
 }
 
@@ -122,7 +123,7 @@ func bulkLogHandler(w http.ResponseWriter, req *http.Request, meta *metadata.Sto
 			continue
 		}
 		if err := enc.Encode(bulkLogLine{
-			Pos: after + i, Op: e.Op, Created: e.Created, Owner: e.Owner, Payload: e.Payload,
+			Pos: after + i, Op: e.Op, Created: e.Created, Owner: e.Owner, Origin: e.Origin, Payload: e.Payload,
 		}); err != nil {
 			return // the client went away; nothing useful left to do
 		}
@@ -141,6 +142,7 @@ type bulkObject struct {
 	Content  string    `json:"content,omitempty"`
 	Created  time.Time `json:"created,omitempty"`
 	Kind     string    `json:"kind,omitempty"`
+	Origin   string    `json:"origin,omitempty"` // source it was imported from; empty if made here
 	Tags     []string  `json:"tags"`
 	Error    string    `json:"error,omitempty"`    // why it was not returned
 	Deferred bool      `json:"deferred,omitempty"` // left out to keep the response small; ask again
@@ -210,6 +212,7 @@ func bulkObjectsHandler(w http.ResponseWriter, req *http.Request, store *cas.Sto
 			item.Content = content
 			item.Created = meta.CreatedAt(h)
 			item.Kind = meta.KindOf(h)
+			item.Origin = meta.OriginOf(h)
 			if tags := meta.TagsForHash(h); tags != nil {
 				item.Tags = tags
 			}

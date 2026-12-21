@@ -11,8 +11,10 @@ Streams the metadata log as NDJSON, one entry per line, in log order. `after` is
 Each line:
 
 ```json
-{"pos":12,"op":"name-create","created":"2026-12-16T09:30:00Z","owner":"user-test-...","payload":{...}}
+{"pos":12,"op":"name-create","created":"2026-12-16T09:30:00Z","owner":"user-test-...","origin":"alice-notes","payload":{...}}
 ```
+
+`origin` is present only on entries that came in through an import or share, and names the source (letters, digits, `.`, `_` and `-` only). Entries made here have none. See "Origin" below.
 
 Response headers:
 
@@ -34,6 +36,12 @@ The rest of the log is access control. A `capability` entry holds a signed token
 
 The bootstrap token does not make a request an admin one here: it works only on admin routes. Use an admin capability for a full backup.
 
+## Origin
+
+Every log entry may carry an `origin`. An import or share stamps each entry it adds with the cleaned name of its archive's source, and discards any origin the archive itself claimed. Everything made here, and everything written before the field existed, has no origin and counts as the user's own. This lets an application keep imported data apart from a user's own: Deep shows only origin-less entries in a user's own streams and notebooks.
+
+For content (a hash), the answer is `""` if any stash entry for it was made here, even if the same content was also imported, and otherwise the origin of the first stash entry. Importing something you already had does not move it out of your own data. `/bulk/objects` and `/object-meta` return it as `origin`.
+
 ## `POST /bulk/objects`
 
 Body: `{"hashes":["<64 hex>", ...]}`, at most 100 hashes, 64 KiB of body.
@@ -41,7 +49,7 @@ Body: `{"hashes":["<64 hex>", ...]}`, at most 100 hashes, 64 KiB of body.
 Returns NDJSON, one line per hash in the order asked:
 
 ```json
-{"hash":"...","found":true,"content":"...","created":"...","kind":"stash","tags":["a","b"]}
+{"hash":"...","found":true,"content":"...","created":"...","kind":"stash","origin":"alice-notes","tags":["a","b"]}
 {"hash":"...","found":false,"tags":[],"error":"content not found"}
 {"hash":"...","found":false,"tags":[],"deferred":true}
 ```

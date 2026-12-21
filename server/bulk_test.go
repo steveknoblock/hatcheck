@@ -398,3 +398,28 @@ func mustRead(t *testing.T, name string) string {
 	}
 	return string(b)
 }
+
+func TestBulkReadsCarryOrigin(t *testing.T) {
+	store, _, _, meta := newTestEnv(t)
+	own := stashOne(t, store, meta, "mine")
+	// A hash that only an import knows about.
+	sum := "c0ffee00112233445566778899aabbcc00000000000000000000000000000000"
+	p, _ := json.Marshal(metadata.StashPayload{Hash: sum, Size: 1, Tags: []string{"x"}})
+	if err := meta.AppendBatch([]metadata.Entry{{Op: metadata.OpStash, Origin: "alice", Payload: p}}); err != nil {
+		t.Fatal(err)
+	}
+
+	lines, _ := readLog(t, meta, bigPool(), userVR(), "")
+	var sawOrigin bool
+	for _, l := range lines {
+		if l.Origin == "alice" {
+			sawOrigin = true
+		}
+	}
+	if !sawOrigin {
+		t.Error("/bulk/log dropped the origin of an imported entry")
+	}
+	if meta.OriginOf(own) != "" || meta.OriginOf(sum) != "alice" {
+		t.Errorf("OriginOf: own=%q imported=%q", meta.OriginOf(own), meta.OriginOf(sum))
+	}
+}

@@ -199,6 +199,31 @@ type ImportOptions struct {
 	// collections, relations and names. Capabilities, revocations and roles
 	// in an archive are never applied on a user's say-so.
 	ContentOnly bool
+
+	// origin is the cleaned manifest source, stamped on every imported entry
+	// so that imported data can be told apart from the user's own. It is set
+	// by ImportWith, never by callers: it comes from the archive, but only
+	// after cleanOrigin has made it safe to compare and filter on.
+	origin string
+}
+
+// originMaxLen bounds a cleaned origin.
+const originMaxLen = 64
+
+var originUnsafe = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
+
+// cleanOrigin turns an archive's claimed source into a short, plain label:
+// letters, digits, dot, underscore and hyphen only. The source is chosen by
+// whoever made the archive, so it is not used as it came.
+func cleanOrigin(source string) string {
+	s := strings.Trim(originUnsafe.ReplaceAllString(source, "-"), "-.")
+	if len(s) > originMaxLen {
+		s = s[:originMaxLen]
+	}
+	if s == "" {
+		return "import"
+	}
+	return s
 }
 
 // Import unpacks a tar.gz archive into the destination CAS and metadata store.
@@ -297,6 +322,7 @@ func ImportWith(archivePath, objPath, metaPath string, opts ImportOptions) error
 		return nil
 	}
 
+	opts.origin = cleanOrigin(manifest.Source)
 	prefixed, err := rewriteImported(logEntries, opts.NamePrefix+manifest.Source, opts)
 	if err != nil {
 		return fmt.Errorf("preparing log entries: %w", err)
@@ -645,6 +671,7 @@ func rewriteImported(entries []json.RawMessage, source string, opts ImportOption
 		Op      string          `json:"op"`
 		Created time.Time       `json:"created"`
 		Owner   string          `json:"owner,omitempty"`
+		Origin  string          `json:"origin,omitempty"`
 		Payload json.RawMessage `json:"payload"`
 	}
 	type namePayload struct {
@@ -663,6 +690,10 @@ func rewriteImported(entries []json.RawMessage, source string, opts ImportOption
 			continue
 		}
 		env.Owner = opts.Owner
+		// Whatever origin the archive claimed is discarded; an entry is
+		// "from" the archive it arrived in, however many hands it passed
+		// through before.
+		env.Origin = opts.origin
 
 		if env.Op == "name-create" || env.Op == "name-update" {
 			var p namePayload

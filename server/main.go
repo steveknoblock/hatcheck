@@ -505,6 +505,9 @@ func objectMetaHandler(w http.ResponseWriter, req *http.Request, meta *metadata.
 		Tags    []string  `json:"tags"`
 		Created time.Time `json:"created"`
 		Kind    string    `json:"kind"`
+		// Origin is the source the content was imported from, or empty if
+		// it was made here (see metadata.Entry.Origin).
+		Origin string `json:"origin,omitempty"`
 	}
 
 	w.Header().Set("Content-Type", "application/json")
@@ -512,6 +515,7 @@ func objectMetaHandler(w http.ResponseWriter, req *http.Request, meta *metadata.
 		Tags:    tags,
 		Created: meta.CreatedAt(hash),
 		Kind:    meta.KindOf(hash),
+		Origin:  meta.OriginOf(hash),
 	})
 }
 

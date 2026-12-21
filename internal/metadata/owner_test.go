@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func openOwnerStore(t *testing.T, dir string) *Store {
@@ -121,4 +122,34 @@ func TestEntriesFromPagesAndReportsPastEnd(t *testing.T) {
 	if again[0].Op == "tampered" {
 		t.Error("EntriesFrom returned the log's own storage")
 	}
+}
+
+func TestOriginOfOwnContentWinsOverImported(t *testing.T) {
+	dir := t.TempDir()
+	s := openOwnerStore(t, dir)
+	stash := func(origin, hash string) Entry {
+		p, _ := json.Marshal(StashPayload{Hash: hash, Size: 1, Tags: []string{"t"}})
+		return Entry{Op: OpStash, Created: time.Now().UTC(), Origin: origin, Payload: p}
+	}
+	const a, b, c = "a", "b", "c"
+	if err := s.AppendBatch([]Entry{
+		stash("alice", a), // only ever imported
+		stash("alice", b), // imported first...
+		stash("", b),      // ...then also made here
+		stash("", c),      // made here first...
+		stash("alice", c), // ...then imported: still own
+	}); err != nil {
+		t.Fatal(err)
+	}
+	check := func(s *Store) {
+		t.Helper()
+		for hash, want := range map[string]string{a: "alice", b: "", c: "", "unknown": ""} {
+			if got := s.OriginOf(hash); got != want {
+				t.Errorf("OriginOf(%q) = %q, want %q", hash, got, want)
+			}
+		}
+	}
+	check(s)
+	// It survives a restart: the index is rebuilt from the log.
+	check(openOwnerStore(t, dir))
 }

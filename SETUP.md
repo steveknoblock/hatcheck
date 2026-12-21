@@ -160,7 +160,7 @@ Reading stays open to every signed-in user. Changing names does not:
 
 Every new log entry also records its owner: the user who made it. Entries written earlier, and entries made by the local command line, have no owner. Relations carry their owner when they are read back (`GET /relations`), so an application can follow only the relations a particular user made.
 
-`POST /import` is a user action. Its names are placed under `<your user ID>/<archive source>/`, every imported entry is recorded as yours (whatever owner the archive claims is ignored), and only content is imported (stashes, collections, relations and names). Capabilities, revocations and role changes in an archive are dropped. To restore a whole store, an administrator uses the command line `hatcheck import`, which has none of these limits.
+`POST /import` is a user action. Its names are placed under `<your user ID>/<archive source>/`, every imported entry is recorded as yours (whatever owner the archive claims is ignored), and only content is imported (stashes, collections, relations and names). Each imported entry is also marked with an `origin`, the archive's source name cleaned to letters, digits, `.`, `_` and `-` (whatever origin the archive claims is ignored), so applications can keep imported data apart from your own; see `server/bulk.md`. Capabilities, revocations and role changes in an archive are dropped. To restore a whole store, an administrator uses the command line `hatcheck import`, which has none of these limits.
 
 ### Who can use the server
 

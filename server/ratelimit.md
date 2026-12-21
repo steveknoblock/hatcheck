@@ -69,20 +69,25 @@ Constructs a single pool with the given steady-state rate and burst size.
 func NewRateLimiters(cfg Config) *RateLimiters
 ```
 
-Constructs all three pools from `cfg`, which resolves each pool's rate and burst from its `HATCHECK_RATE_*` environment variable (see `config.go`), falling back to these defaults if unset:
+Constructs all four pools from `cfg`, which resolves each pool's rate and burst from its `HATCHECK_RATE_*` environment variable (see `config.go`), falling back to these defaults if unset:
 
 | Pool    | Env vars                                              | Default sustained rate | Default burst |
 |---------|--------------------------------------------------------|-------------------------|----------------|
 | `Read`  | `HATCHECK_RATE_READ_INTERVAL` / `HATCHECK_RATE_READ_BURST`   | 1 request/20ms          | 200            |
 | `Write` | `HATCHECK_RATE_WRITE_INTERVAL` / `HATCHECK_RATE_WRITE_BURST` | 1 request/100ms         | 50             |
 | `Admin` | `HATCHECK_RATE_ADMIN_INTERVAL` / `HATCHECK_RATE_ADMIN_BURST` | 1 request/second        | 20             |
+| `Bulk`  | `HATCHECK_RATE_BULK_INTERVAL` / `HATCHECK_RATE_BULK_BURST`   | 1 entry/2ms             | 2000           |
 | ceiling | `HATCHECK_RATE_CEILING_INTERVAL` / `HATCHECK_RATE_CEILING_BURST` | 1 request/ms        | 2000           |
 
 The Read and Write defaults are estimates, not measurements. Opening one page of 50 posts in Deep takes a little over 100 reads (content and metadata for each post, plus a few lookups), and the Map tab fires a burst of reads on every click, so the earlier defaults (Read 1/s burst 30, Write 1 per 5s burst 4) refused most of a page. Tune them with the env vars above.
 
 ### Server-wide ceiling
 
-All three pools share one ceiling. The per-user check runs first: a client over its own limit is refused without touching the ceiling, so an abusive client cannot drain the shared allowance and lock everyone else out. Only a request that passes its own bucket is counted against the ceiling. A request the ceiling refuses has already used one of its user's tokens (the rate package cannot give back a token granted immediately); this only happens while the server is saturated.
+All four pools share one ceiling.
+
+### Bulk reads are charged by size
+
+`/bulk/log` and `/bulk/objects` (see `bulk.md`) return many things in one request, so counting them as one request would let a single call do the work of hundreds. They pay twice: one token from the Read pool for the request itself, and one Bulk token for every log entry or object asked for, taken up front from the same (application, user) bucket scheme and also from the ceiling. An admin's bulk read costs double, so a backup runs slower than, and yields to, interactive use. A charge larger than the bucket's burst is cut to the burst. At the defaults a user can take 2000 entries at once and 500 more each second. The per-user check runs first: a client over its own limit is refused without touching the ceiling, so an abusive client cannot drain the shared allowance and lock everyone else out. Only a request that passes its own bucket is counted against the ceiling. A request the ceiling refuses has already used one of its user's tokens (the rate package cannot give back a token granted immediately); this only happens while the server is saturated.
 
 ---
 

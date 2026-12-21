@@ -140,7 +140,7 @@ func TestConfigDefaultsAndAppKeys(t *testing.T) {
 	t.Setenv("HATCHECK_APP_KEYS", "deep=0123456789abcdef")
 	// An empty value counts as unset, so limits exported in the shell that
 	// runs the tests cannot change what the defaults are.
-	for _, pool := range []string{"READ", "WRITE", "ADMIN", "CEILING"} {
+	for _, pool := range []string{"READ", "WRITE", "ADMIN", "BULK", "CEILING"} {
 		t.Setenv("HATCHECK_RATE_"+pool+"_INTERVAL", "")
 		t.Setenv("HATCHECK_RATE_"+pool+"_BURST", "")
 	}
@@ -149,6 +149,9 @@ func TestConfigDefaultsAndAppKeys(t *testing.T) {
 	if cfg.RateReadBurst != 200 || cfg.RateWriteBurst != 50 || cfg.RateCeilingBurst != 2000 {
 		t.Errorf("burst defaults = %d/%d/%d, want 200/50/2000",
 			cfg.RateReadBurst, cfg.RateWriteBurst, cfg.RateCeilingBurst)
+	}
+	if cfg.RateBulkBurst != 2000 || cfg.RateBulkTokens != rate.Every(2*time.Millisecond) {
+		t.Errorf("bulk default = %v/%d, want 2ms/2000", cfg.RateBulkTokens, cfg.RateBulkBurst)
 	}
 	if want := rate.Every(20 * time.Millisecond); cfg.RateReadTokens != want {
 		t.Errorf("read rate = %v, want %v", cfg.RateReadTokens, want)

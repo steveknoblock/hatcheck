@@ -90,13 +90,14 @@ The `objects/` and `metadata/` directories are created automatically on first ru
 
 ### Optional — rate limiting
 
-Three independent token-bucket pools. Each is counted separately for every (application, user) pair, so one busy user or one busy application cannot use up another's allowance (see `server/ratelimit.go`):
+Four independent token-bucket pools. Each is counted separately for every (application, user) pair, so one busy user or one busy application cannot use up another's allowance (see `server/ratelimit.go`):
 
 | Pool    | Routes                                                                                          | Interval env var                | Burst env var                | Default |
 |---------|--------------------------------------------------------------------------------------------------|----------------------------------|--------------------------------|---------|
 | Read    | `/fetch`, `/list`, `/query`, `/namespaces`, `/names`, `/relations`, `/tags`, `/dates`, `/export` | `HATCHECK_RATE_READ_INTERVAL`   | `HATCHECK_RATE_READ_BURST`    | 20ms / 200 |
 | Write   | `/stash`, `/collection`, `/relation`, `/name`, `/import`                                        | `HATCHECK_RATE_WRITE_INTERVAL`  | `HATCHECK_RATE_WRITE_BURST`   | 100ms / 50 |
 | Admin   | `/capability`, `/capability/revoke`, `/capabilities`, `/principals`, `/config`, `/role/*`        | `HATCHECK_RATE_ADMIN_INTERVAL`  | `HATCHECK_RATE_ADMIN_BURST`   | 1s / 20 |
+| Bulk    | `/bulk/log`, `/bulk/objects` (charged one token per entry or object, see `server/bulk.md`) | `HATCHECK_RATE_BULK_INTERVAL`  | `HATCHECK_RATE_BULK_BURST`   | 2ms / 2000 |
 | Server-wide ceiling | every route above, all users and applications together              | `HATCHECK_RATE_CEILING_INTERVAL` | `HATCHECK_RATE_CEILING_BURST` | 1ms / 2000 |
 
 Interval values are Go durations (e.g. `1s`, `30s`, `500ms`); burst values are integers. All defaults are visible to an admin at runtime via `GET /config`.

@@ -84,3 +84,41 @@ func TestLogWithoutOwnersStillLoads(t *testing.T) {
 		t.Errorf("got %+v, want one relation with no owner", got)
 	}
 }
+
+func TestEntriesFromPagesAndReportsPastEnd(t *testing.T) {
+	dir := t.TempDir()
+	s, err := New(dir, NewTagIndex())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range []string{"a", "b", "c", "d", "e"} {
+		if err := s.AppendNameCreateAs("u", "u/"+l, "h"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, next, total, ok := s.EntriesFrom(0, 2)
+	if !ok || len(got) != 2 || next != 2 || total != 5 {
+		t.Fatalf("first page: ok=%v len=%d next=%d total=%d", ok, len(got), next, total)
+	}
+	got, next, total, ok = s.EntriesFrom(4, 10)
+	if !ok || len(got) != 1 || next != 5 || total != 5 {
+		t.Fatalf("last page: ok=%v len=%d next=%d total=%d", ok, len(got), next, total)
+	}
+	got, next, _, ok = s.EntriesFrom(5, 10)
+	if !ok || len(got) != 0 || next != 5 {
+		t.Fatalf("at the end: ok=%v len=%d next=%d", ok, len(got), next)
+	}
+	if _, _, _, ok = s.EntriesFrom(6, 10); ok {
+		t.Error("a position past the end was accepted")
+	}
+	if _, _, _, ok = s.EntriesFrom(-1, 10); ok {
+		t.Error("a negative position was accepted")
+	}
+	// The returned slice is a copy: changing it must not change the log.
+	got, _, _, _ = s.EntriesFrom(0, 1)
+	got[0].Op = "tampered"
+	again, _, _, _ := s.EntriesFrom(0, 1)
+	if again[0].Op == "tampered" {
+		t.Error("EntriesFrom returned the log's own storage")
+	}
+}

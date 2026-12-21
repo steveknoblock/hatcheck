@@ -1119,3 +1119,30 @@ func (s *Store) IndexNames() []string {
 	}
 	return names
 }
+
+// EntriesFrom returns up to limit log entries starting at position after,
+// where position 0 is the first entry (the log header is not counted). It
+// also returns next, the position to resume from, and total, the number of
+// entries in the log now. A reader that keeps asking from next until next ==
+// total sees every entry exactly once, in order, even while others append.
+//
+// Positions only mean something against the same log: a log that was
+// replaced by a restore or an older backup may be shorter. ok is false when
+// after is past the end of the log, so the caller can tell the reader to
+// start over instead of silently returning nothing.
+func (s *Store) EntriesFrom(after, limit int) (entries []Entry, next, total int, ok bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	total = len(s.Log)
+	if after < 0 || after > total {
+		return nil, after, total, false
+	}
+	end := total
+	if limit >= 0 && after+limit < end {
+		end = after + limit
+	}
+	entries = make([]Entry, end-after)
+	copy(entries, s.Log[after:end])
+	return entries, end, total, true
+}

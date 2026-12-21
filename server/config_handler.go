@@ -37,6 +37,7 @@ type rateLimitsMap struct {
 	Read  rateLimitInfo `json:"read"`
 	Write rateLimitInfo `json:"write"`
 	Admin rateLimitInfo `json:"admin"`
+	Bulk  rateLimitInfo `json:"bulk"`
 	// Ceiling is the server-wide limit shared by every user, app and pool.
 	Ceiling rateLimitInfo `json:"ceiling"`
 }
@@ -88,6 +89,7 @@ func configHandler(w http.ResponseWriter, req *http.Request, cfg Config, store *
 			Read:    rateLimitInfo{Interval: rateLimitIntervalString(cfg.RateReadTokens), Burst: cfg.RateReadBurst},
 			Write:   rateLimitInfo{Interval: rateLimitIntervalString(cfg.RateWriteTokens), Burst: cfg.RateWriteBurst},
 			Admin:   rateLimitInfo{Interval: rateLimitIntervalString(cfg.RateAdminTokens), Burst: cfg.RateAdminBurst},
+			Bulk:    rateLimitInfo{Interval: rateLimitIntervalString(cfg.RateBulkTokens), Burst: cfg.RateBulkBurst},
 			Ceiling: rateLimitInfo{Interval: rateLimitIntervalString(cfg.RateCeilingTokens), Burst: cfg.RateCeilingBurst},
 		},
 		Apps: cfg.AppKeys.Names(),

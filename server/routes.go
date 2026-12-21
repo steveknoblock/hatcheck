@@ -89,6 +89,16 @@ func registerRoutes(
 	http.HandleFunc("/export", Adapt(am.RequireAuth(rl.Read.Limit(cm.Protect(PermRead, func(w http.ResponseWriter, req *http.Request, vr VerifiedRequest) {
 		exportHandler(w, req, cfg.ObjPath, cfg.MetaPath, vr)
 	})))))
+	// Bulk reads: read capability like any read. Each is limited twice — one
+	// token from the Read pool for the request itself (so a flood of tiny or
+	// malformed requests still costs something), and a charge by size from
+	// the Bulk pool inside the handler once it knows how much was asked for.
+	http.HandleFunc("/bulk/log", Adapt(am.RequireAuth(rl.Read.Limit(cm.Protect(PermRead, func(w http.ResponseWriter, req *http.Request, vr VerifiedRequest) {
+		bulkLogHandler(w, req, meta, rl.Bulk, vr)
+	})))))
+	http.HandleFunc("/bulk/objects", Adapt(am.RequireAuth(rl.Read.Limit(cm.Protect(PermRead, func(w http.ResponseWriter, req *http.Request, vr VerifiedRequest) {
+		bulkObjectsHandler(w, req, store, meta, rl.Bulk, vr)
+	})))))
 	// /import requires only PermWrite, not PermAdmin — importing is
 	// fundamentally a write operation (it creates new objects and Names
 	// from an uploaded archive), so anyone who can write can import,

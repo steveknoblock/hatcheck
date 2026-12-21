@@ -89,13 +89,26 @@ func retryAfterSeconds(d time.Duration) int {
 // that was granted immediately). That only happens while the server is
 // saturated, and the Retry-After header tells the client to wait.
 func (rl *RateLimitMiddleware) checkLimit(w http.ResponseWriter, vr VerifiedRequest) bool {
+	return rl.chargeN(w, vr, 1)
+}
+
+// chargeN is checkLimit for a request that costs n tokens instead of one,
+// such as a bulk read that returns many entries. Everything else about it is
+// the same: the user's bucket first, then the ceiling, and a 429 written
+// before it returns false. A cost larger than the bucket could ever hold
+// is cut down to the burst size, or it could never be allowed.
+func (rl *RateLimitMiddleware) chargeN(w http.ResponseWriter, vr VerifiedRequest, n int) bool {
 	if vr.Principal == "" {
 		http.Error(w, "missing user identity", http.StatusUnauthorized)
 		return false
 	}
+	if n < 1 {
+		n = 1
+	}
+	userN := min(n, rl.burst)
 
 	limiter := rl.limiterFor(limiterKey(vr))
-	reservation := limiter.Reserve()
+	reservation := limiter.ReserveN(time.Now(), userN)
 
 	// Always set the limit and remaining headers.
 	w.Header().Set("X-RateLimit-Limit", fmt.Sprintf("%d", rl.burst))
@@ -111,7 +124,7 @@ func (rl *RateLimitMiddleware) checkLimit(w http.ResponseWriter, vr VerifiedRequ
 	}
 
 	if rl.ceiling != nil {
-		shared := rl.ceiling.Reserve()
+		shared := rl.ceiling.ReserveN(time.Now(), min(n, rl.ceiling.Burst()))
 		if !shared.OK() || shared.Delay() > 0 {
 			delay := shared.Delay()
 			shared.Cancel()
@@ -143,14 +156,19 @@ func (rl *RateLimitMiddleware) Limit(
 	}
 }
 
-// RateLimiters holds three pools matching the cost profile of the API routes.
+// RateLimiters holds four pools matching the cost profile of the API routes.
 type RateLimiters struct {
 	Read  *RateLimitMiddleware // /fetch, /list, /query, /namespaces, /names, /relations, /tags, /object-meta
 	Write *RateLimitMiddleware // /stash, /collection, /relation, /name
 	Admin *RateLimitMiddleware // /export, /import, /capability, /capability/revoke
+	// Bulk is charged by size, not by request: one token per log entry or
+	// object a bulk read asks for (see bulk.go). It has its own allowance so
+	// a backup cannot use up a user's interactive reads, and it shares the
+	// ceiling so a backup cannot starve other users either.
+	Bulk *RateLimitMiddleware // /bulk/log, /bulk/objects
 }
 
-// NewRateLimiters constructs all three pools from Config, which resolves
+// NewRateLimiters constructs all four pools from Config, which resolves
 // each pool's steady-state rate and burst from its HATCHECK_RATE_* env var
 // (see config.go), falling back to the defaults documented there. All three
 // pools share one server-wide ceiling (HATCHECK_RATE_CEILING_*), a high
@@ -172,5 +190,6 @@ func NewRateLimiters(cfg Config) *RateLimiters {
 		Read:  pool(cfg.RateReadTokens, cfg.RateReadBurst),
 		Write: pool(cfg.RateWriteTokens, cfg.RateWriteBurst),
 		Admin: pool(cfg.RateAdminTokens, cfg.RateAdminBurst),
+		Bulk:  pool(cfg.RateBulkTokens, cfg.RateBulkBurst),
 	}
 }

@@ -43,6 +43,9 @@ type Config struct {
 	RateWriteBurst  int        // HATCHECK_RATE_WRITE_BURST   (default: 50)
 	RateAdminTokens rate.Limit // HATCHECK_RATE_ADMIN_INTERVAL (default: 1s)
 	RateAdminBurst  int        // HATCHECK_RATE_ADMIN_BURST   (default: 20)
+	// Bulk reads are charged one token per entry or object returned.
+	RateBulkTokens rate.Limit // HATCHECK_RATE_BULK_INTERVAL (default: 2ms per entry)
+	RateBulkBurst  int        // HATCHECK_RATE_BULK_BURST    (default: 2000 entries)
 
 	// Server-wide ceiling shared by every user, app and pool. "0s" turns it off.
 	RateCeilingTokens rate.Limit // HATCHECK_RATE_CEILING_INTERVAL (default: 1ms)
@@ -75,6 +78,8 @@ func LoadConfig() Config {
 		RateWriteBurst:  envInt("HATCHECK_RATE_WRITE_BURST", 50),
 		RateAdminTokens: rate.Every(envDuration("HATCHECK_RATE_ADMIN_INTERVAL", time.Second)),
 		RateAdminBurst:  envInt("HATCHECK_RATE_ADMIN_BURST", 20),
+		RateBulkTokens:  rate.Every(envDuration("HATCHECK_RATE_BULK_INTERVAL", 2*time.Millisecond)),
+		RateBulkBurst:   envInt("HATCHECK_RATE_BULK_BURST", 2000),
 
 		RateCeilingTokens: rate.Every(envDuration("HATCHECK_RATE_CEILING_INTERVAL", time.Millisecond)),
 		RateCeilingBurst:  envInt("HATCHECK_RATE_CEILING_BURST", 2000),

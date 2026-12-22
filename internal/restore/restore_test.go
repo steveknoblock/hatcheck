@@ -292,3 +292,112 @@ func TestPreviewNeverOverreportsOnObjectsRepeatedInARequest(t *testing.T) {
 		t.Errorf("%+v", res.Objects)
 	}
 }
+
+// archive makes the relation entry Deep writes when a post is archived or
+// restored in a notebook: predicate deep:archived-in, target "<tag>:<state>".
+func archive(post, tag string, archived bool, at time.Time) (Line, Line) {
+	state := "false"
+	if archived {
+		state = "true"
+	}
+	return relation(post, "deep:archived-in", tag+":"+state, me, at)
+}
+
+func toggleOpts() Options {
+	o := opts()
+	o.Toggles = []string{"deep:archived-in"}
+	return o
+}
+
+// archivedNow replays the stored relations the way Deep does: for a post and
+// a notebook, the last entry in the log wins.
+func archivedNow(meta *metadata.Store, post, tag string) bool {
+	state := false
+	for _, r := range meta.RelationsByPredicate("deep:archived-in") {
+		if r.From == post && r.To == tag+":true" {
+			state = true
+		}
+		if r.From == post && r.To == tag+":false" {
+			state = false
+		}
+	}
+	return state
+}
+
+func TestRestoreDoesNotUndoANewerArchiveChange(t *testing.T) {
+	meta, objs := newEnv(t)
+	post := hashOf("post")
+	// The backup was made while the post was visible: archived in March,
+	// unarchived in April.
+	aObj, a := archive(post, "ideas", true, t0)
+	uObj, u := archive(post, "ideas", false, t0.Add(30*24*time.Hour))
+	backup := []Line{object("post"), stash("post", me, t0), aObj, a, uObj, u}
+
+	// Since then the store lost the April entry's history but the user
+	// archived the post again in June.
+	apply(t, meta, objs, opts(), object("post"), stash("post", me, t0), aObj, a)
+	nObj, n := archive(post, "ideas", true, t0.Add(90*24*time.Hour))
+	apply(t, meta, objs, opts(), nObj, n)
+	if !archivedNow(meta, post, "ideas") {
+		t.Fatal("setup: the post should be archived")
+	}
+
+	res := apply(t, meta, objs, toggleOpts(), backup...)
+	if !archivedNow(meta, post, "ideas") {
+		t.Fatal("restore un-archived a post the user archived after the backup")
+	}
+	if res.Entries.Skipped < 2 {
+		t.Errorf("the stale entries should be skipped: %+v", res.Entries)
+	}
+}
+
+func TestRestoreWithoutTogglesKeepsTheOldBehaviour(t *testing.T) {
+	meta, objs := newEnv(t)
+	post := hashOf("post")
+	aObj, a := archive(post, "ideas", true, t0.Add(90*24*time.Hour))
+	apply(t, meta, objs, opts(), object("post"), stash("post", me, t0), aObj, a)
+	uObj, u := archive(post, "ideas", false, t0)
+	apply(t, meta, objs, opts(), uObj, u) // no Toggles given
+	if archivedNow(meta, post, "ideas") {
+		t.Error("without toggles the older entry is added after the newer one; this documents why they are needed")
+	}
+}
+
+func TestRestoreKeepsOlderAndOtherSwitches(t *testing.T) {
+	meta, objs := newEnv(t)
+	post := hashOf("post")
+	// The store's only entry is old; a different notebook is untouched.
+	oObj, old := archive(post, "ideas", false, t0)
+	other, otherE := archive(post, "cooking", true, t0.Add(500*24*time.Hour))
+	apply(t, meta, objs, opts(), object("post"), stash("post", me, t0), oObj, old, other, otherE)
+
+	// The backup has a newer "ideas" entry (archived) and an older "cooking" one.
+	nObj, n := archive(post, "ideas", true, t0.Add(24*time.Hour))
+	cObj, c := archive(post, "cooking", false, t0.Add(24*time.Hour))
+	res := apply(t, meta, objs, toggleOpts(), nObj, n, cObj, c)
+
+	if !archivedNow(meta, post, "ideas") {
+		t.Error("a newer backup entry for a switch was not applied")
+	}
+	if res.Entries.Added != 1 || res.Entries.Skipped != 1 {
+		t.Errorf("want ideas added, cooking skipped: %+v", res.Entries)
+	}
+}
+
+func TestToggleKeyGroupsOnAndOffOfOneSwitch(t *testing.T) {
+	if toggleKey("p", "r", "cooking:true") != toggleKey("p", "r", "cooking:false") {
+		t.Error("on and off of one notebook are different switches")
+	}
+	if toggleKey("p", "r", "cooking:true") == toggleKey("p", "r", "ideas:true") {
+		t.Error("two notebooks share a switch")
+	}
+	if toggleKey("p", "r", "a:b:true") != toggleKey("p", "r", "a:b:false") || toggleKey("p", "r", "a:b:true") == toggleKey("p", "r", "a:true") {
+		t.Error("a tag containing a colon is split in the wrong place")
+	}
+	if toggleKey("p", "r", "true") != toggleKey("p", "r", "false") {
+		t.Error("the global form (no tag) should be one switch per post")
+	}
+	if toggleKey("p1", "r", "x:true") == toggleKey("p2", "r", "x:true") {
+		t.Error("two posts share a switch")
+	}
+}

@@ -23,6 +23,7 @@ package restore
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/steveknoblock/hatcheck/internal/cas"
@@ -85,6 +86,13 @@ type Options struct {
 	// continues the To document" (for Deep, deep:supersedes and the older
 	// supersedes).
 	Continues []string
+	// Toggles lists the relation predicates that act as on/off switches
+	// (for Deep, archived-in and the older archived forms). A switch is one
+	// post, one predicate and one target with its on/off part dropped (see
+	// toggleKey). The last entry for a switch decides its state, so a backup
+	// entry for a switch the store has since changed again is skipped
+	// instead of being added after the newer one and undoing it.
+	Toggles []string
 	// Now sets the date used in the name of a saved copy; zero means now.
 	Now time.Time
 }
@@ -246,6 +254,9 @@ func Apply(meta *metadata.Store, objs *cas.Store, lines []Line, opts Options) (*
 			content = append(content, numbered{n, e})
 		}
 	}
+
+	// Entries for a switch the store has changed since are not restored.
+	content = dropStaleToggles(meta, content, opts.Toggles, &res.Entries)
 
 	// Content entries: add the ones the log does not hold.
 	if err := addEntries(meta, content, opts.DryRun, &res.Entries); err != nil {
@@ -434,4 +445,66 @@ func continues(meta *metadata.Store, from, to string, preds []string) bool {
 		}
 	}
 	return false
+}
+
+// toggleKey names the on/off switch a relation entry belongs to: the post
+// (From), the predicate, and the target with its last ":true" / ":false"
+// part removed, so "cooking:true" and "cooking:false" are one switch and
+// "ideas:true" another. A target with no colon (the older global form)
+// leaves just the post and the predicate.
+func toggleKey(from, rel, to string) string {
+	stem := ""
+	if i := strings.LastIndex(to, ":"); i > 0 {
+		stem = to[:i]
+	}
+	return from + "\x00" + rel + "\x00" + stem
+}
+
+// dropStaleToggles removes entries for a switch that the store has set again
+// after the entry's own date, counting them as skipped. Entries for switches
+// the store has not touched, or touched only earlier, are kept.
+func dropStaleToggles(meta *metadata.Store, items []numbered, preds []string, c *Counts) []numbered {
+	if len(preds) == 0 {
+		return items
+	}
+	want := map[string]bool{}
+	for _, p := range preds {
+		want[p] = true
+	}
+	// Only look at the log if the request has a switch entry at all.
+	var candidates bool
+	for _, it := range items {
+		if it.e.Op != metadata.OpRelation {
+			continue
+		}
+		var p metadata.RelationPayload
+		if jsonUnmarshal(it.e.Payload, &p) == nil && want[p.Rel] {
+			candidates = true
+			break
+		}
+	}
+	if !candidates {
+		return items
+	}
+	newest := map[string]time.Time{}
+	for _, st := range meta.RelationStamps(want) {
+		k := toggleKey(st.From, st.Rel, st.To)
+		if st.Created.After(newest[k]) {
+			newest[k] = st.Created
+		}
+	}
+	kept := items[:0:0]
+	for _, it := range items {
+		if it.e.Op == metadata.OpRelation {
+			var p metadata.RelationPayload
+			if jsonUnmarshal(it.e.Payload, &p) == nil && want[p.Rel] {
+				if t, ok := newest[toggleKey(p.From, p.Rel, p.To)]; ok && t.After(it.e.Created) {
+					c.Skipped++
+					continue
+				}
+			}
+		}
+		kept = append(kept, it)
+	}
+	return kept
 }

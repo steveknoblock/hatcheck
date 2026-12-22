@@ -11,6 +11,7 @@
 | What is restored | Content only: `stash`, `collection`, `relation`, `name-create`, `name-update`. Capabilities, revocations and roles are rejected. |
 | Names | Only under `<your user ID>/`. Others are rejected. |
 | Dates | Kept as the backup has them. |
+| On/off switches | With `toggles`, a backup entry older than one the store already holds for the same switch is skipped (see Request). |
 | Adds only | Nothing already in the store is changed or removed. |
 | Safe to re-run | An entry is recognised by its operation, exact date and payload (not its owner), so one the log already holds is skipped, whether it came from an earlier restore or is the original. A second run adds nothing. |
 | Objects | Stored only if the content hashes to the hash given, at most 8 MiB each. Every entry must refer to an object that is stored or in the backup. |
@@ -19,11 +20,13 @@
 ## Request
 
 ```
-POST /restore[?dry_run=1][&continues=<predicate>]...
+POST /restore[?dry_run=1][&continues=<predicate>]...[&toggles=<predicate>]...
 Content-Type: application/x-ndjson
 ```
 
 `dry_run=1` reports what would happen and writes nothing. `continues` is repeated for each relation predicate meaning "the From document continues the To document" (Deep passes `deep:supersedes` and `supersedes`). With none given, no document counts as continuing another, so every clash keeps yours and saves a copy.
+
+`toggles` is repeated for each relation predicate that works as an on/off switch (Deep passes `deep:archived-in`, `deep:archived` and `archived`). A switch is one post, one predicate and one target with its last `:true` / `:false` removed, so `cooking:true` and `cooking:false` are the same switch for a post, and `ideas:true` is another. The last entry for a switch decides its state, so restore skips a backup entry when the store already holds a newer entry (by the log entry's date) for the same switch, rather than adding it after the newer one and undoing it. Counted under `entries.skipped`. With no `toggles`, switch entries are added like any others.
 
 A whole restore is many requests, because a session lasts only minutes and a backup can hold tens of thousands of objects. Each request holds at most 500 lines and 24 MiB, and starts with the header.
 
@@ -55,7 +58,7 @@ Order inside a request: objects may come first; entries follow in log order; nam
 ## Limits worth knowing
 
 * A preview can report a clash as "kept yours" that the real run resolves as "backup replaces", because the relations that prove a document continues another may be in a request that has not run yet.
-* Restoring into a store that already holds newer toggles of the same relation (archived, then unarchived) can add older toggles after them in the log. A restore is meant for recovering a store that lost data, not for merging two diverged histories.
+* Restoring over a store that has moved on is safe for names (see "Name clashes") and, when `toggles` is given, for on/off switches such as archiving. A restore is still meant for recovering a store that lost data, not for merging two diverged histories.
 
 ## Cost
 

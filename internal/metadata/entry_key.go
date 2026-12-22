@@ -67,3 +67,31 @@ func (s *Store) AppendNew(entries []Entry) (int, error) {
 	}
 	return len(fresh), nil
 }
+
+// RelationStamp is one relation entry in the log with the time it was made.
+type RelationStamp struct {
+	From, Rel, To string
+	Created       time.Time
+}
+
+// RelationStamps returns every relation entry whose predicate is in rels,
+// with the date of the entry. The relation index does not keep dates, and
+// restore needs them to tell which of two entries about the same on/off
+// switch is the newer. It scans the log, so call it once per request.
+func (s *Store) RelationStamps(rels map[string]bool) []RelationStamp {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	var out []RelationStamp
+	for _, e := range s.Log {
+		if e.Op != OpRelation {
+			continue
+		}
+		var p RelationPayload
+		if err := json.Unmarshal(e.Payload, &p); err != nil || !rels[p.Rel] {
+			continue
+		}
+		out = append(out, RelationStamp{From: p.From, Rel: p.Rel, To: p.To, Created: e.Created})
+	}
+	return out
+}

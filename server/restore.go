@@ -22,7 +22,7 @@ const (
 
 // restoreHandler puts a user's own backup back, a batch at a time.
 //
-//	POST /restore[?dry_run=1][&continues=<predicate>]...
+//	POST /restore[?dry_run=1][&continues=<predicate>]...[&toggles=<predicate>]...
 //
 // The body is NDJSON: a header line naming the account the backup was made
 // under, then object lines and entry lines (see internal/restore and
@@ -79,6 +79,7 @@ func restoreHandler(w http.ResponseWriter, req *http.Request, store *cas.Store, 
 		DryRun:    dry,
 		OwnsName:  func(label string) bool { return ownsName(vr.Principal, label) },
 		Continues: q["continues"],
+		Toggles:   q["toggles"],
 	})
 	switch {
 	case errors.Is(err, restore.ErrWrongAccount):

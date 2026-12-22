@@ -99,6 +99,13 @@ func registerRoutes(
 	http.HandleFunc("/bulk/objects", Adapt(am.RequireAuth(rl.Read.Limit(cm.Protect(PermRead, func(w http.ResponseWriter, req *http.Request, vr VerifiedRequest) {
 		bulkObjectsHandler(w, req, store, meta, rl.Bulk, vr)
 	})))))
+	// /restore is auth-only, like /import and /stash: it puts a user's own
+	// backup back into their own area. The handler checks that the backup
+	// was made under the signed-in account, and charges the Bulk allowance by
+	// size itself.
+	http.HandleFunc("/restore", Adapt(am.RequireAuth(rl.Write.Limit(func(w http.ResponseWriter, req *http.Request, vr VerifiedRequest) {
+		restoreHandler(w, req, store, meta, rl.Bulk, vr)
+	}))))
 	// /import requires only PermWrite, not PermAdmin — importing is
 	// fundamentally a write operation (it creates new objects and Names
 	// from an uploaded archive), so anyone who can write can import,

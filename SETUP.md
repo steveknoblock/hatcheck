@@ -95,7 +95,7 @@ Four independent token-bucket pools. Each is counted separately for every (appli
 | Pool    | Routes                                                                                          | Interval env var                | Burst env var                | Default |
 |---------|--------------------------------------------------------------------------------------------------|----------------------------------|--------------------------------|---------|
 | Read    | `/fetch`, `/list`, `/query`, `/namespaces`, `/names`, `/relations`, `/tags`, `/dates`, `/export` | `HATCHECK_RATE_READ_INTERVAL`   | `HATCHECK_RATE_READ_BURST`    | 20ms / 200 |
-| Write   | `/stash`, `/collection`, `/relation`, `/name`, `/import`                                        | `HATCHECK_RATE_WRITE_INTERVAL`  | `HATCHECK_RATE_WRITE_BURST`   | 100ms / 50 |
+| Write   | `/stash`, `/collection`, `/relation`, `/name`, `/import`, `/restore`                                      | `HATCHECK_RATE_WRITE_INTERVAL`  | `HATCHECK_RATE_WRITE_BURST`   | 100ms / 50 |
 | Admin   | `/capability`, `/capability/revoke`, `/capabilities`, `/principals`, `/config`, `/role/*`        | `HATCHECK_RATE_ADMIN_INTERVAL`  | `HATCHECK_RATE_ADMIN_BURST`   | 1s / 20 |
 | Bulk    | `/bulk/log`, `/bulk/objects` (charged one token per entry or object, see `server/bulk.md`) | `HATCHECK_RATE_BULK_INTERVAL`  | `HATCHECK_RATE_BULK_BURST`   | 2ms / 2000 |
 | Server-wide ceiling | every route above, all users and applications together              | `HATCHECK_RATE_CEILING_INTERVAL` | `HATCHECK_RATE_CEILING_BURST` | 1ms / 2000 |
@@ -393,6 +393,7 @@ Every route below except `/auth/*` and `/ui/*` requires `Authorization: Bearer <
 | GET    | `/export?source=<ns>&name=<ns/label>`             | read       | Export a single named document (mutually exclusive with `namespace=`) |
 | GET    | `/export?source=<ns>&namespace=<other-ns>`        | read       | Export a different namespace than `source` identifies (mutually exclusive with `name=`) |
 | POST   | `/import`                                          | —          | Import a tar.gz archive; names are prefixed `source/label` |
+| POST   | `/restore`                                         | —          | Restore your own backup (names, dates and history kept; add-only); see `server/restore.md` |
 
 ### Capability admin
 

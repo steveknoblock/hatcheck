@@ -25,6 +25,10 @@ func New(objPath string, hashFunc HashFunc) (*Store, error) {
 	return &Store{objPath: objPath, hashFunc: hashFunc}, nil
 }
 
+func (store *Store) pathFor(hash string) string {
+	return filepath.Join(store.objPath, hash[0:shardLen], hash[shardLen:])
+}
+
 // Stash stores content in the CAS and returns its hash. Stashing the same
 // content twice is a no-op the second time (the file already holds it) and
 // returns the same hash, since the hash is derived purely from content.

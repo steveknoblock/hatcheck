@@ -153,3 +153,45 @@ func TestOriginOfOwnContentWinsOverImported(t *testing.T) {
 	// It survives a restart: the index is rebuilt from the log.
 	check(openOwnerStore(t, dir))
 }
+
+func TestEntryKeyIgnoresOwnerOriginAndPayloadSpacing(t *testing.T) {
+	at := time.Date(2020, 1, 2, 3, 4, 5, 6, time.UTC)
+	a := Entry{Op: OpStash, Created: at, Owner: "u1", Payload: json.RawMessage(`{"hash":"h","size":1}`)}
+	b := Entry{Op: OpStash, Created: at.In(time.FixedZone("x", 3600)), Owner: "", Origin: "alice", Payload: json.RawMessage(`{ "hash": "h", "size": 1 }`)}
+	if EntryKey(a) != EntryKey(b) {
+		t.Error("the same event produced two keys")
+	}
+	for _, c := range []Entry{
+		{Op: OpCollection, Created: at, Payload: a.Payload},
+		{Op: OpStash, Created: at.Add(time.Nanosecond), Payload: a.Payload},
+		{Op: OpStash, Created: at, Payload: json.RawMessage(`{"hash":"other","size":1}`)},
+	} {
+		if EntryKey(c) == EntryKey(a) {
+			t.Errorf("different event %+v shares a key", c)
+		}
+	}
+}
+
+func TestAppendNewSkipsWhatTheLogHoldsAndRepeats(t *testing.T) {
+	dir := t.TempDir()
+	s := openOwnerStore(t, dir)
+	at := time.Date(2020, 1, 2, 3, 4, 5, 0, time.UTC)
+	mk := func(h string) Entry {
+		p, _ := json.Marshal(StashPayload{Hash: h, Size: 1})
+		return Entry{Op: OpStash, Created: at, Owner: "u1", Payload: p}
+	}
+	n, err := s.AppendNew([]Entry{mk("a"), mk("b"), mk("a")})
+	if err != nil || n != 2 {
+		t.Fatalf("first: n=%d err=%v, want 2 (the repeat is added once)", n, err)
+	}
+	if n, _ := s.AppendNew([]Entry{mk("a"), mk("b"), mk("c")}); n != 1 {
+		t.Errorf("second: added %d, want 1", n)
+	}
+	// Entries keep the date they carry, and the keys survive a restart.
+	if !s.Log[0].Created.Equal(at) {
+		t.Errorf("date changed to %v", s.Log[0].Created)
+	}
+	if n, _ := openOwnerStore(t, dir).AppendNew([]Entry{mk("a"), mk("c")}); n != 0 {
+		t.Errorf("after reopening, added %d known entries", n)
+	}
+}

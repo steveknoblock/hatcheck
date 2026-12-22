@@ -34,6 +34,10 @@ type Store struct {
 	// move it out of your own data. Guarded by mu, like Log.
 	originByHash map[string]string
 
+	// entryKeys holds EntryKey for every entry in the log, so AppendNew can
+	// tell an entry it already has from a new one. Guarded by mu.
+	entryKeys map[string]struct{}
+
 	// damaged is set if a failed append could not be undone. Guarded by mu.
 	damaged error
 }
@@ -50,6 +54,7 @@ func New(metaPath string, indexes ...Index) (*Store, error) {
 
 		tagsByHash:   make(map[string][]string),
 		originByHash: make(map[string]string),
+		entryKeys:    make(map[string]struct{}),
 	}
 	for _, idx := range indexes {
 		s.indexMap[idx.Name()] = idx
@@ -429,6 +434,7 @@ func (s *Store) OriginOf(hash string) string {
 
 func (s *Store) buildIndexes() {
 	for _, entry := range s.Log {
+		s.entryKeys[EntryKey(entry)] = struct{}{}
 		s.noteStashTags(entry)
 		for _, idx := range s.indexes {
 			idx.Add(entry)
@@ -455,6 +461,7 @@ func (s *Store) appendUnlocked(entries []Entry) error {
 	}
 	s.Log = append(s.Log, entries...)
 	for _, entry := range entries {
+		s.entryKeys[EntryKey(entry)] = struct{}{}
 		s.noteStashTags(entry)
 		for _, idx := range s.indexes {
 			idx.Add(entry)

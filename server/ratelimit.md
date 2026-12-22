@@ -81,6 +81,8 @@ Constructs all four pools from `cfg`, which resolves each pool's rate and burst 
 
 The Read and Write defaults are estimates, not measurements. Opening one page of 50 posts in Deep takes a little over 100 reads (content and metadata for each post, plus a few lookups), and the Map tab fires a burst of reads on every click, so the earlier defaults (Read 1/s burst 30, Write 1 per 5s burst 4) refused most of a page. Tune them with the env vars above.
 
+`/restore` (see `restore.md`) is charged the same way: one Write token for the request and one Bulk token for every line in it.
+
 ### Server-wide ceiling
 
 All four pools share one ceiling.

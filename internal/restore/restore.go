@@ -17,7 +17,8 @@
 // the log is recognised by metadata.EntryKey). A notebook name that now
 // points somewhere else is not overwritten unless the backup's document
 // continues the stored one; otherwise the backup's copy is saved under a new,
-// visible name.
+// visible name. When the stored document already continues the backup's, the
+// name is left alone and no copy is made.
 package restore
 
 import (
@@ -341,6 +342,15 @@ func applyNames(meta *metadata.Store, names []numbered, opts Options, now time.T
 		final := last.Hash
 		cur := currentName(meta, label)
 
+		// Which of the two documents was built on the other? Both can be true
+		// after a document is changed back to an earlier text, and then
+		// neither is known to be newer.
+		var backupNewer, yoursNewer bool
+		if cur != "" && cur != final {
+			backupNewer = continues(meta, final, cur, opts.Continues)
+			yoursNewer = continues(meta, cur, final, opts.Continues)
+		}
+
 		switch {
 		case cur == "":
 			// No such name: bring it back with its history.
@@ -350,7 +360,11 @@ func applyNames(meta *metadata.Store, names []numbered, opts Options, now time.T
 			}
 		case cur == final:
 			res.Names.Skipped += len(group)
-		case continues(meta, final, cur, opts.Continues):
+		case yoursNewer && !backupNewer:
+			// The stored document already carries on from the backup's, so
+			// there is nothing in the backup's to bring back.
+			res.Names.Skipped += len(group)
+		case backupNewer && !yoursNewer:
 			// The backup's document carries on from the stored one.
 			if err := addEntries(meta, asNameEntries(group, true), opts.DryRun, &res.Names); err != nil {
 				return err

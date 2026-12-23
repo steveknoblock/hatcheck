@@ -15,7 +15,7 @@
 | Adds only | Nothing already in the store is changed or removed. |
 | Safe to re-run | An entry is recognised by its operation, exact date and payload (not its owner), so one the log already holds is skipped, whether it came from an earlier restore or is the original. A second run adds nothing. |
 | Objects | Stored only if the content hashes to the hash given, at most 8 MiB each. Every entry must refer to an object that is stored or in the backup. |
-| Name clashes | If a name now points somewhere other than the backup says: when the backup's document continues the stored one (the `continues` predicates, below), the backup's document takes over; otherwise the stored one stays and the backup's is saved beside it as `<label>-restored-YYYY-MM-DD` (then `-2`, `-3`, … if taken). Both cases are listed in `clashes`. |
+| Name clashes | If a name now points somewhere other than the backup says, the `continues` predicates (below) decide. When the backup's document continues the stored one, the backup's takes over. When the stored document continues the backup's, the stored one stays, nothing is saved and it is not listed (the name counts as skipped). Otherwise, including when each continues the other (a document changed back to an earlier text), the stored one stays and the backup's is saved beside it as `<label>-restored-YYYY-MM-DD` (then `-2`, `-3`, … if taken). Replacements and copies are listed in `clashes`. |
 
 ## Request
 

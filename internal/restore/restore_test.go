@@ -401,3 +401,51 @@ func TestToggleKeyGroupsOnAndOffOfOneSwitch(t *testing.T) {
 		t.Error("two posts share a switch")
 	}
 }
+
+// Restoring an older backup over a document edited since must not leave a copy
+// of the old text behind.
+func TestRestoreNameClashKeepsYoursWithNoCopyWhenItContinuesTheBackup(t *testing.T) {
+	meta, objs := newEnv(t)
+	label := me + "/deep/notebook/ideas"
+	relObj, rel := relation(hashOf("new"), "deep:supersedes", hashOf("old"), me, t0.Add(time.Hour))
+	apply(t, meta, objs, opts(),
+		object("old"), object("new"), relObj, rel,
+		name(metadata.OpNameCreate, label, hashOf("new"), me, t0.Add(time.Hour)),
+	)
+
+	res := apply(t, meta, objs, opts(),
+		object("old"), name(metadata.OpNameCreate, label, hashOf("old"), me, t0))
+
+	if got := currentName(meta, label); got != hashOf("new") {
+		t.Fatalf("name points to %q, want the newer document", got)
+	}
+	if len(res.Clashes) != 0 || res.Names.Added != 0 || res.Names.Skipped != 1 {
+		t.Errorf("result: %+v", res)
+	}
+	if got := currentName(meta, label+"-restored-2026-12-21"); got != "" {
+		t.Errorf("a copy was saved: %q", got)
+	}
+}
+
+// A document changed back to an earlier text continues, and is continued by,
+// the version in between. Neither is known to be newer, so keep both.
+func TestRestoreNameClashSavesACopyWhenEachContinuesTheOther(t *testing.T) {
+	meta, objs := newEnv(t)
+	label := me + "/deep/notebook/ideas"
+	o1, forward := relation(hashOf("b"), "deep:supersedes", hashOf("a"), me, t0.Add(time.Hour))
+	o2, back := relation(hashOf("a"), "deep:supersedes", hashOf("b"), me, t0.Add(2*time.Hour))
+	apply(t, meta, objs, opts(),
+		object("a"), object("b"), o1, forward, o2, back,
+		name(metadata.OpNameCreate, label, hashOf("a"), me, t0.Add(2*time.Hour)),
+	)
+
+	res := apply(t, meta, objs, opts(),
+		object("b"), name(metadata.OpNameCreate, label, hashOf("b"), me, t0.Add(time.Hour)))
+
+	if got := currentName(meta, label); got != hashOf("a") {
+		t.Fatalf("name points to %q, want the stored document", got)
+	}
+	if len(res.Clashes) != 1 || res.Clashes[0].Outcome != "kept-yours" || res.Clashes[0].Copy == "" {
+		t.Errorf("clashes: %+v", res.Clashes)
+	}
+}

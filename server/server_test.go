@@ -957,12 +957,17 @@ func TestExportHandler_MissingSource(t *testing.T) {
 	}
 }
 
+// vrFullExport is an admin request, which a full export needs.
+func vrFullExport() VerifiedRequest {
+	return VerifiedRequest{Capability: metadata.CapabilityPayload{Perm: PermAdmin}}
+}
+
 func TestExportHandler_ReturnsGzip(t *testing.T) {
 	_, objPath, metaPath, _ := newTestEnv(t)
 
 	req := httptest.NewRequest(http.MethodGet, "/export?source=bob", nil)
 	w := httptest.NewRecorder()
-	exportHandler(w, req, objPath, metaPath, vrEmpty())
+	exportHandler(w, req, objPath, metaPath, vrFullExport())
 
 	if w.Code != http.StatusOK {
 		t.Errorf("expected 200, got %d: %s", w.Code, w.Body.String())
@@ -1039,7 +1044,7 @@ func TestImportExportRoundTrip(t *testing.T) {
 
 	exportReq := httptest.NewRequest(http.MethodGet, "/export?source=bob", nil)
 	exportW := httptest.NewRecorder()
-	exportHandler(exportW, exportReq, objPath, metaPath, vrEmpty())
+	exportHandler(exportW, exportReq, objPath, metaPath, vrFullExport())
 
 	_, objPath2, metaPath2, _ := newTestEnv(t)
 	importReq := httptest.NewRequest(http.MethodPost, "/import",

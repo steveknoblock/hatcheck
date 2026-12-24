@@ -389,9 +389,9 @@ Every route below except `/auth/*` and `/ui/*` requires `Authorization: Bearer <
 
 | Method | Endpoint                                        | Capability | Description                                        |
 |--------|----------------------------------------------------|------------|-------------------------------------------------------|
-| GET    | `/export?source=<ns>`                             | read       | Export a namespace's reachable objects as tar.gz       |
+| GET    | `/export?source=<label>`                          | admin      | Export the whole store, including the full log, as tar.gz |
 | GET    | `/export?source=<ns>&name=<ns/label>`             | read       | Export a single named document (mutually exclusive with `namespace=`) |
-| GET    | `/export?source=<ns>&namespace=<other-ns>`        | read       | Export a different namespace than `source` identifies (mutually exclusive with `name=`) |
+| GET    | `/export?source=<label>&namespace=<ns>`           | read       | Export everything reachable from a namespace's names (mutually exclusive with `name=`) |
 | POST   | `/import`                                          | —          | Import a tar.gz archive; names are prefixed `source/label` |
 | POST   | `/restore`                                         | —          | Restore your own backup (names, dates and history kept; add-only); see `server/restore.md` |
 
@@ -496,7 +496,7 @@ Response shape:
 ### Export a namespace
 
 ```bash
-curl "http://localhost:8090/export?source=bob" \
+curl "http://localhost:8090/export?source=bob&namespace=bob" \
      -H "Authorization: Bearer $SESSION_JWT" \
      -H "X-Capability-Token: $CAP" \
      -o bob.tar.gz

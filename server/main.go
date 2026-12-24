@@ -579,6 +579,13 @@ func exportHandler(w http.ResponseWriter, req *http.Request, objPath, metaPath s
 		http.Error(w, "name and namespace are mutually exclusive", http.StatusBadRequest)
 		return
 	}
+	// With neither, the archive is the whole store and its whole log, which
+	// holds signed capability tokens and role assignments. Reading content
+	// is open to every user; those are not.
+	if name == "" && namespace == "" && vr.Capability.Perm != PermAdmin {
+		http.Error(w, "a full export needs an admin capability; give name= or namespace= to export part of the store", http.StatusForbidden)
+		return
+	}
 
 	tmp, err := os.CreateTemp("", "hatcheck-export-*.tar.gz")
 	if err != nil {

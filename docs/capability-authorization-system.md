@@ -14,8 +14,9 @@
 | `/stash` | POST | write | yes | Store content in the CAS |
 | `/name` | POST | write | yes | Create or update a named pointer |
 | `/collection` | POST | write | — | Store a collection of hashes |
-| `/export` | GET | admin | — | Export a namespace as tar.gz |
-| `/import` | POST | admin | — | Import a tar.gz archive |
+| `/export` | GET | read | — | Export a name or namespace as tar.gz |
+| `/export` (no `name` or `namespace`) | GET | admin | — | Export the whole store and log |
+| `/import` | POST | — | — | Import a tar.gz archive under your own names |
 | `/capability` | POST | admin | — | Issue a signed capability |
 | `/capability/revoke` | POST | admin | — | Revoke a capability by ID |
 

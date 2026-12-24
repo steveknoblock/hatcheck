@@ -85,7 +85,9 @@ func registerRoutes(
 	// authenticateHandler), and reading is intentionally universal in this
 	// capability model, so exporting what you can already read follows the
 	// same rule rather than needing a separate admin grant. Rate-limited
-	// under Read to match, not Admin.
+	// under Read to match, not Admin. The exception is a full export (no
+	// name or namespace), which includes the access control entries in the
+	// log: exportHandler requires an admin capability for that.
 	http.HandleFunc("/export", Adapt(am.RequireAuth(rl.Read.Limit(cm.Protect(PermRead, func(w http.ResponseWriter, req *http.Request, vr VerifiedRequest) {
 		exportHandler(w, req, cfg.ObjPath, cfg.MetaPath, vr)
 	})))))

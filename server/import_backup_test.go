@@ -166,3 +166,29 @@ func TestImportBackupRefuses(t *testing.T) {
 		t.Errorf("%d %+v", code, res)
 	}
 }
+
+// Data is lost, a file is imported under a sender name that lands on the
+// user's own notebook names, and then the user restores: theirs take over.
+func TestRestoreTakesBackNamesAnImportUsed(t *testing.T) {
+	for _, same := range []bool{true, false} {
+		store, _, _, meta := newTestEnv(t)
+		lines := restoreFixture(t, "me") // me/deep/notebook/ideas
+		theirs := "their document"
+		if same {
+			theirs = lines[1].Content
+		}
+		// from=deep files their notebook/ideas at me/deep/notebook/ideas.
+		file := shareFile(theirs, shareDay)
+		file[3].Entry.Payload, _ = json.Marshal(metadata.NamePayload{Label: "sender/notebook/ideas", Hash: file[1].Hash})
+		doImport(t, store, meta, "me", "?from=deep", file)
+
+		w := doRestore(store, meta, bigPool(), VerifiedRequest{Principal: "me"}, "", restoreBody(t, lines...))
+		var res restore.Result
+		json.Unmarshal(w.Body.Bytes(), &res)
+		label := "me/deep/notebook/ideas"
+		got := meta.Query("name", label)
+		if res.Names.Added != 1 || len(res.Clashes) != 0 || len(got) != 1 || got[0] != lines[1].Hash || meta.NameOrigin(label) != "" {
+			t.Errorf("same=%v: %d %+v name %v origin %q", same, w.Code, res, got, meta.NameOrigin(label))
+		}
+	}
+}

@@ -443,6 +443,14 @@ func (s *Store) noteNameOrigin(entry Entry) {
 	s.nameNotes[p.Label] = nameNote{origin: entry.Origin, created: entry.Created}
 }
 
+// NameOrigin says where the latest entry for a name came from: "" for one
+// made here (or no such name).
+func (s *Store) NameOrigin(label string) string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.nameNotes[label].origin
+}
+
 // NameDate is the date of the latest entry for a name, zero if there is none.
 func (s *Store) NameDate(label string) time.Time {
 	s.mu.RLock()

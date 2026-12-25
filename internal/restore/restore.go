@@ -360,7 +360,7 @@ func applyNames(meta *metadata.Store, names []numbered, opts Options, now time.T
 		var last metadata.NamePayload
 		jsonUnmarshal(group[len(group)-1].e.Payload, &last)
 		final := last.Hash
-		cur := currentName(meta, label)
+		cur := ownName(meta, label)
 
 		// Which of the two documents was built on the other? Both can be true
 		// after a document is changed back to an earlier text, and then
@@ -395,7 +395,7 @@ func applyNames(meta *metadata.Store, names []numbered, opts Options, now time.T
 			copyLabel := freeCopyLabel(meta, label, final, now)
 			cl := Clash{Label: label, Yours: cur, Backup: final, Outcome: "kept-yours", Copy: copyLabel}
 			res.Clashes = append(res.Clashes, cl)
-			if currentName(meta, copyLabel) == final {
+			if ownName(meta, copyLabel) == final {
 				res.Names.Skipped += len(group)
 				continue
 			}
@@ -434,6 +434,16 @@ func currentName(meta *metadata.Store, label string) string {
 	return got[len(got)-1]
 }
 
+// ownName is currentName for restore: a name whose latest change was imported
+// is not the user's own, so it counts as not there and the backup's takes its
+// place.
+func ownName(meta *metadata.Store, label string) string {
+	if meta.NameOrigin(label) != "" {
+		return ""
+	}
+	return currentName(meta, label)
+}
+
 // freeCopyLabel picks the name a kept-aside copy is saved under:
 // <label>-restored-<date>, then -2, -3 and so on if that is taken by
 // something else. A name that already points at hash is reused, which is
@@ -442,7 +452,7 @@ func freeCopyLabel(meta *metadata.Store, label, hash string, now time.Time) stri
 	base := label + "-restored-" + now.Format("2006-01-02")
 	try := base
 	for i := 2; i < 1000; i++ {
-		if cur := currentName(meta, try); cur == "" || cur == hash {
+		if cur := ownName(meta, try); cur == "" || cur == hash {
 			return try
 		}
 		try = fmt.Sprintf("%s-%d", base, i)

@@ -160,12 +160,9 @@ func Apply(meta *metadata.Store, objs *cas.Store, lines []Line, opts Options) (*
 	if opts.OwnsName == nil {
 		return nil, errors.New("restore: no OwnsName rule")
 	}
-	if len(lines) == 0 || lines[0].Kind != KindHeader {
-		return nil, fmt.Errorf("%w: the first line must be a header", ErrBadBackup)
-	}
-	h := lines[0]
-	if h.Format != Format || h.Version != Version {
-		return nil, fmt.Errorf("%w: expected format %q version %d", ErrBadBackup, Format, Version)
+	h, err := readHeader(lines)
+	if err != nil {
+		return nil, err
 	}
 	if h.User != opts.Principal {
 		return nil, ErrWrongAccount
@@ -178,36 +175,11 @@ func Apply(meta *metadata.Store, objs *cas.Store, lines []Line, opts Options) (*
 	res := &Result{DryRun: opts.DryRun, Clashes: []Clash{}, Rejected: []Rejection{}}
 
 	// Objects first, so entries that refer to them find them.
-	pending := map[string]bool{} // objects a dry run would add
-	for i, l := range lines[1:] {
-		if l.Kind != KindObject {
-			continue
-		}
-		n := i + 2
-		switch {
-		case !cas.ValidHash(l.Hash):
-			res.reject(n, "not a valid hash", &res.Objects)
-		case len(l.Content) > MaxObjectBytes:
-			res.reject(n, "object is too large", &res.Objects)
-		case objs.HashOf(l.Content) != l.Hash:
-			res.reject(n, "content does not match its hash", &res.Objects)
-		case objs.Has(l.Hash) || pending[l.Hash]:
-			res.Objects.Skipped++
-		case opts.DryRun:
-			pending[l.Hash] = true
-			res.Objects.Added++
-		default:
-			got, err := objs.Stash(l.Content)
-			if err != nil {
-				return res, fmt.Errorf("storing object %s: %w", l.Hash, err)
-			}
-			if got != l.Hash {
-				return res, fmt.Errorf("object %s stored as %s", l.Hash, got)
-			}
-			res.Objects.Added++
-		}
+	pending, err := storeObjects(objs, lines, opts.DryRun, res)
+	if err != nil {
+		return res, err
 	}
-	have := func(hash string) bool { return objs.Has(hash) || pending[hash] }
+	have := func(hash string) bool { _, ok := pending[hash]; return ok || objs.Has(hash) }
 
 	// Entries: check each, split content from names.
 	var content, names []numbered
@@ -266,6 +238,54 @@ func Apply(meta *metadata.Store, objs *cas.Store, lines []Line, opts Options) (*
 
 	// Names, one label at a time.
 	return res, applyNames(meta, names, opts, now, res)
+}
+
+// storeObjects checks and stores the object lines, which follow the header.
+// A dry run stores nothing and returns the content it would have added.
+func storeObjects(objs *cas.Store, lines []Line, dry bool, res *Result) (map[string]string, error) {
+	pending := map[string]string{}
+	for i, l := range lines[1:] {
+		if l.Kind != KindObject {
+			continue
+		}
+		n := i + 2
+		_, already := pending[l.Hash]
+		switch {
+		case !cas.ValidHash(l.Hash):
+			res.reject(n, "not a valid hash", &res.Objects)
+		case len(l.Content) > MaxObjectBytes:
+			res.reject(n, "object is too large", &res.Objects)
+		case objs.HashOf(l.Content) != l.Hash:
+			res.reject(n, "content does not match its hash", &res.Objects)
+		case already || objs.Has(l.Hash):
+			res.Objects.Skipped++
+		case dry:
+			pending[l.Hash] = l.Content
+			res.Objects.Added++
+		default:
+			got, err := objs.Stash(l.Content)
+			if err != nil {
+				return pending, fmt.Errorf("storing object %s: %w", l.Hash, err)
+			}
+			if got != l.Hash {
+				return pending, fmt.Errorf("object %s stored as %s", l.Hash, got)
+			}
+			res.Objects.Added++
+		}
+	}
+	return pending, nil
+}
+
+// readHeader checks that lines start with a usable header and returns it.
+func readHeader(lines []Line) (Line, error) {
+	if len(lines) == 0 || lines[0].Kind != KindHeader {
+		return Line{}, fmt.Errorf("%w: the first line must be a header", ErrBadBackup)
+	}
+	h := lines[0]
+	if h.Format != Format || h.Version != Version {
+		return Line{}, fmt.Errorf("%w: expected format %q version %d", ErrBadBackup, Format, Version)
+	}
+	return h, nil
 }
 
 // target returns the object an entry is about and, for names, its label.

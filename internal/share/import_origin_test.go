@@ -19,8 +19,8 @@ func TestCleanOrigin(t *testing.T) {
 		"naïve":                  "na-ve",
 	}
 	for in, want := range cases {
-		if got := cleanOrigin(in); got != want {
-			t.Errorf("cleanOrigin(%q) = %q, want %q", in, got, want)
+		if got := CleanOrigin(in); got != want {
+			t.Errorf("CleanOrigin(%q) = %q, want %q", in, got, want)
 		}
 	}
 }

@@ -30,12 +30,31 @@ func EntryKey(e Entry) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-// HasEntry reports whether the log already holds an entry with the same key
-// as e (see EntryKey).
+// logKey is what the store remembers an entry by. An imported entry is kept
+// under its origin too, so that it never passes for one made here.
+func logKey(e Entry) string {
+	if e.Origin == "" {
+		return EntryKey(e)
+	}
+	return EntryKey(e) + "\x00" + e.Origin
+}
+
+// HasEntry reports whether the log already holds e (see EntryKey). An entry
+// made here counts only if the log holds it as made here; an imported one
+// also counts if the same event is held as made here or from the same
+// origin. So importing a copy of your own entry adds nothing, and an import
+// never stops you restoring your own.
 func (s *Store) HasEntry(e Entry) bool {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	_, ok := s.entryKeys[EntryKey(e)]
+	return s.hasEntryUnlocked(e)
+}
+
+func (s *Store) hasEntryUnlocked(e Entry) bool {
+	if _, ok := s.entryKeys[EntryKey(e)]; ok {
+		return true
+	}
+	_, ok := s.entryKeys[logKey(e)]
 	return ok
 }
 
@@ -52,10 +71,10 @@ func (s *Store) AppendNew(entries []Entry) (int, error) {
 	seen := make(map[string]struct{}, len(entries))
 	fresh := make([]Entry, 0, len(entries))
 	for _, e := range entries {
-		k := EntryKey(e)
-		if _, ok := s.entryKeys[k]; ok {
+		if s.hasEntryUnlocked(e) {
 			continue
 		}
+		k := logKey(e)
 		if _, ok := seen[k]; ok {
 			continue
 		}

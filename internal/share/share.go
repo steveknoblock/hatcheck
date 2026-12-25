@@ -203,7 +203,7 @@ type ImportOptions struct {
 	// origin is the cleaned manifest source, stamped on every imported entry
 	// so that imported data can be told apart from the user's own. It is set
 	// by ImportWith, never by callers: it comes from the archive, but only
-	// after cleanOrigin has made it safe to compare and filter on.
+	// after CleanOrigin has made it safe to compare and filter on.
 	origin string
 }
 
@@ -212,10 +212,10 @@ const originMaxLen = 64
 
 var originUnsafe = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
 
-// cleanOrigin turns an archive's claimed source into a short, plain label:
+// CleanOrigin turns an archive's claimed source into a short, plain label:
 // letters, digits, dot, underscore and hyphen only. The source is chosen by
 // whoever made the archive, so it is not used as it came.
-func cleanOrigin(source string) string {
+func CleanOrigin(source string) string {
 	s := strings.Trim(originUnsafe.ReplaceAllString(source, "-"), "-.")
 	if len(s) > originMaxLen {
 		s = s[:originMaxLen]
@@ -322,7 +322,7 @@ func ImportWith(archivePath, objPath, metaPath string, opts ImportOptions) error
 		return nil
 	}
 
-	opts.origin = cleanOrigin(manifest.Source)
+	opts.origin = CleanOrigin(manifest.Source)
 	prefixed, err := rewriteImported(logEntries, opts.NamePrefix+manifest.Source, opts)
 	if err != nil {
 		return fmt.Errorf("preparing log entries: %w", err)

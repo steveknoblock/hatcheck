@@ -33,14 +33,19 @@ type Store struct {
 	// stash entry. Own wins, so importing something you already had does not
 	// move it out of your own data. Guarded by mu, like Log.
 	originByHash map[string]string
-	originByName map[string]string
+	nameNotes    map[string]nameNote
 
-	// entryKeys holds EntryKey for every entry in the log, so AppendNew can
+	// entryKeys holds logKey for every entry in the log, so AppendNew can
 	// tell an entry it already has from a new one. Guarded by mu.
 	entryKeys map[string]struct{}
 
 	// damaged is set if a failed append could not be undone. Guarded by mu.
 	damaged error
+}
+
+type nameNote struct {
+	origin  string
+	created time.Time
 }
 
 func New(metaPath string, indexes ...Index) (*Store, error) {
@@ -55,7 +60,7 @@ func New(metaPath string, indexes ...Index) (*Store, error) {
 
 		tagsByHash:   make(map[string][]string),
 		originByHash: make(map[string]string),
-		originByName: make(map[string]string),
+		nameNotes:    make(map[string]nameNote),
 		entryKeys:    make(map[string]struct{}),
 	}
 	for _, idx := range indexes {
@@ -425,7 +430,7 @@ func (s *Store) noteStashTags(entry Entry) {
 	}
 }
 
-// noteNameOrigin records where the latest entry for a name came from.
+// noteNameOrigin records where the latest entry for a name came from, and when.
 // Callers must hold s.mu for writing (or be single-threaded, as in New).
 func (s *Store) noteNameOrigin(entry Entry) {
 	if entry.Op != OpNameCreate && entry.Op != OpNameUpdate {
@@ -435,7 +440,23 @@ func (s *Store) noteNameOrigin(entry Entry) {
 	if err := json.Unmarshal(entry.Payload, &p); err != nil {
 		return
 	}
-	s.originByName[p.Label] = entry.Origin
+	s.nameNotes[p.Label] = nameNote{origin: entry.Origin, created: entry.Created}
+}
+
+// NameDate is the date of the latest entry for a name, zero if there is none.
+func (s *Store) NameDate(label string) time.Time {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.nameNotes[label].created
+}
+
+// MadeHere reports whether the content with this hash has been stashed here
+// other than by an import.
+func (s *Store) MadeHere(hash string) bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	origin, ok := s.originByHash[hash]
+	return ok && origin == ""
 }
 
 // OriginOf says where the content with this hash came from: "" for content
@@ -449,7 +470,7 @@ func (s *Store) OriginOf(hash string) string {
 
 func (s *Store) buildIndexes() {
 	for _, entry := range s.Log {
-		s.entryKeys[EntryKey(entry)] = struct{}{}
+		s.entryKeys[logKey(entry)] = struct{}{}
 		s.noteStashTags(entry)
 		s.noteNameOrigin(entry)
 		for _, idx := range s.indexes {
@@ -477,7 +498,7 @@ func (s *Store) appendUnlocked(entries []Entry) error {
 	}
 	s.Log = append(s.Log, entries...)
 	for _, entry := range entries {
-		s.entryKeys[EntryKey(entry)] = struct{}{}
+		s.entryKeys[logKey(entry)] = struct{}{}
 		s.noteStashTags(entry)
 		s.noteNameOrigin(entry)
 		for _, idx := range s.indexes {
@@ -953,7 +974,7 @@ func (s *Store) NamesInNamespace(namespace string) []NameEntry {
 		if nl, ok := idx.(NameLister); ok {
 			names := nl.ListNamespace(prefix)
 			for i := range names {
-				names[i].Origin = s.originByName[prefix+names[i].Label]
+				names[i].Origin = s.nameNotes[prefix+names[i].Label].origin
 			}
 			return names
 		}

@@ -108,6 +108,11 @@ func registerRoutes(
 	http.HandleFunc("/restore", Adapt(am.RequireAuth(rl.Write.Limit(func(w http.ResponseWriter, req *http.Request, vr VerifiedRequest) {
 		restoreHandler(w, req, store, meta, rl.Bulk, vr)
 	}))))
+	// /import/backup is auth-only like /restore, and reads the same file
+	// format, but files somebody else's data apart from the user's own.
+	http.HandleFunc("/import/backup", Adapt(am.RequireAuth(rl.Write.Limit(func(w http.ResponseWriter, req *http.Request, vr VerifiedRequest) {
+		importBackupHandler(w, req, store, meta, rl.Bulk, vr)
+	}))))
 	// /import requires only PermWrite, not PermAdmin — importing is
 	// fundamentally a write operation (it creates new objects and Names
 	// from an uploaded archive), so anyone who can write can import,

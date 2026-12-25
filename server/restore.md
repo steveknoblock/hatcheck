@@ -1,6 +1,6 @@
 # Restore
 
-`POST /restore` puts a user's own backup back. Any signed-in user may call it; like `/import` and `/stash` it needs no capability. It is for recovering your own data, not for bringing in somebody else's: use `/import` for that, which keeps the data apart (see `origin` in `bulk.md`).
+`POST /restore` puts a user's own backup back. Any signed-in user may call it; like `/import` and `/stash` it needs no capability. It is for recovering your own data, not for bringing in somebody else's: use `POST /import/backup` for that (see "Importing somebody else's file" below), which keeps the data apart.
 
 ## Rules
 
@@ -63,3 +63,23 @@ Order inside a request: objects may come first; entries follow in log order; nam
 ## Cost
 
 One token from the Write allowance for the request, and one Bulk token per line (see `ratelimit.md`).
+
+## Importing somebody else's file
+
+```
+POST /import/backup?from=<sender name>[&dry_run=1]
+```
+
+Brings in a file in the backup format that another account made, kept apart from your own data. Any signed-in user may call it. The request, its limits, its cost and the response are those of `/restore`; `continues` and `toggles` are not used. `from` is what you call the sender: letters, digits, `.`, `_` and `-`, at most 64 characters. Nothing in the file says who the sender is beyond an account ID, so use the same `from` each time you import from the same person.
+
+| | |
+|---|---|
+| Whose file | Any account's. Entries must be owned by the account in the header, or have no owner. |
+| Owner and origin | Every imported entry is recorded as yours, with `origin` set to `from` (see `bulk.md`). |
+| What is taken | Content only, as for restore. Never capabilities, revocations or roles. |
+| Names | The sender's `<their ID>/...` is filed under `<your ID>/<from>/...`. Names outside their own area are rejected. |
+| Your own data | Never changed. A post already stashed here is not stashed again. If you have a name of your own under `<your ID>/<from>/`, the request is refused with `409`; choose another `from`. |
+| Tags and sizes | Worked out from the content, not taken from the file. |
+| Dates | Kept as the file has them. |
+| Safe to re-run | The same file adds nothing the second time. An imported name moves only for a change newer than the one it has, so an older file takes nothing back. |
+| Restore afterwards | An imported copy of one of your own entries does not stop `/restore` putting yours back. |

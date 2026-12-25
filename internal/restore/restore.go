@@ -448,7 +448,8 @@ func continues(meta *metadata.Store, from, to string, preds []string) bool {
 		queue = queue[1:]
 		out, _ := meta.RelationsForHash(h)
 		for _, r := range out {
-			if !want[r.Rel] || seen[r.To] {
+			// What an import claims about these documents is not believed.
+			if r.Origin != "" || !want[r.Rel] || seen[r.To] {
 				continue
 			}
 			if r.To == to {

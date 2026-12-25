@@ -201,6 +201,16 @@ func queryHandler(w http.ResponseWriter, req *http.Request, meta *metadata.Store
 	}
 
 	hashes := meta.Query(indexName, key)
+	// own=1 leaves out content that only arrived through an import or share.
+	if req.URL.Query().Get("own") == "1" {
+		own := make([]string, 0, len(hashes))
+		for _, h := range hashes {
+			if meta.OriginOf(h) == "" {
+				own = append(own, h)
+			}
+		}
+		hashes = own
+	}
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(hashes)
@@ -247,13 +257,16 @@ func namesHandler(w http.ResponseWriter, req *http.Request, meta *metadata.Store
 		Label string `json:"label"`
 		Hash  string `json:"hash"`
 		Kind  string `json:"kind,omitempty"`
+		// Origin is set if the name was last changed by an import or share.
+		Origin string `json:"origin,omitempty"`
 	}
 	result := make([]nameWithKind, len(names))
 	for i, n := range names {
 		result[i] = nameWithKind{
-			Label: n.Label,
-			Hash:  n.Hash,
-			Kind:  meta.KindOf(n.Hash),
+			Label:  n.Label,
+			Hash:   n.Hash,
+			Kind:   meta.KindOf(n.Hash),
+			Origin: n.Origin,
 		}
 	}
 

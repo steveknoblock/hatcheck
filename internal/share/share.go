@@ -327,6 +327,13 @@ func ImportWith(archivePath, objPath, metaPath string, opts ImportOptions) error
 	if err != nil {
 		return fmt.Errorf("preparing log entries: %w", err)
 	}
+	// A signed-in user's import only ever adds: it must not repoint a name
+	// that was made here.
+	if opts.Owner != "" {
+		if prefixed, err = keepNamesMadeHere(prefixed, metaPath); err != nil {
+			return fmt.Errorf("checking existing names: %w", err)
+		}
+	}
 	if len(prefixed) == 0 {
 		return nil
 	}
@@ -336,6 +343,41 @@ func ImportWith(archivePath, objPath, metaPath string, opts ImportOptions) error
 	}
 
 	return nil
+}
+
+// keepNamesMadeHere drops the imported name entries whose label is already a
+// name made in the destination store (one with an entry that has no origin).
+func keepNamesMadeHere(imported []json.RawMessage, metaPath string) ([]json.RawMessage, error) {
+	existing, err := readLog(metaPath)
+	if err != nil {
+		return nil, err
+	}
+	nameOf := func(raw json.RawMessage) (label, origin string) {
+		var e struct {
+			Op      string `json:"op"`
+			Origin  string `json:"origin"`
+			Payload struct {
+				Label string `json:"label"`
+			} `json:"payload"`
+		}
+		if json.Unmarshal(raw, &e) != nil || (e.Op != "name-create" && e.Op != "name-update") {
+			return "", ""
+		}
+		return e.Payload.Label, e.Origin
+	}
+	madeHere := map[string]bool{}
+	for _, raw := range existing {
+		if label, origin := nameOf(raw); label != "" && origin == "" {
+			madeHere[label] = true
+		}
+	}
+	kept := imported[:0:0]
+	for _, raw := range imported {
+		if label, _ := nameOf(raw); label == "" || !madeHere[label] {
+			kept = append(kept, raw)
+		}
+	}
+	return kept, nil
 }
 
 // --- Reachability ---

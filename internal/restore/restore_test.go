@@ -449,3 +449,25 @@ func TestRestoreNameClashSavesACopyWhenEachContinuesTheOther(t *testing.T) {
 		t.Errorf("clashes: %+v", res.Clashes)
 	}
 }
+
+// An imported relation must not decide what a restore does with the user's
+// own documents.
+func TestRestoreIgnoresImportedRelations(t *testing.T) {
+	meta, objs := newEnv(t)
+	label := me + "/deep/notebook/ideas"
+	apply(t, meta, objs, opts(), object("old"), object("new"),
+		name(metadata.OpNameCreate, label, hashOf("new"), me, t0))
+	// Claims the stored document already carries on from the backup's.
+	_, claim := relation(hashOf("new"), "deep:supersedes", hashOf("old"), me, t0)
+	claim.Entry.Origin = "alice"
+	if _, err := meta.AppendNew([]metadata.Entry{*claim.Entry}); err != nil {
+		t.Fatal(err)
+	}
+
+	res := apply(t, meta, objs, opts(),
+		object("old"), name(metadata.OpNameCreate, label, hashOf("old"), me, t0.Add(-time.Hour)))
+
+	if len(res.Clashes) != 1 || res.Clashes[0].Copy == "" {
+		t.Errorf("the backup's document was not kept: %+v", res)
+	}
+}

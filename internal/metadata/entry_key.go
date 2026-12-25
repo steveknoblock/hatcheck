@@ -84,7 +84,8 @@ func (s *Store) RelationStamps(rels map[string]bool) []RelationStamp {
 
 	var out []RelationStamp
 	for _, e := range s.Log {
-		if e.Op != OpRelation {
+		// An imported switch never counts against one of the user's own.
+		if e.Op != OpRelation || e.Origin != "" {
 			continue
 		}
 		var p RelationPayload

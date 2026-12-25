@@ -74,6 +74,9 @@ type RelationPayload struct {
 	// the entry's own owner when it is read back, so a payload that claims
 	// an owner cannot forge one.
 	Owner string `json:"owner,omitempty"`
+	// Origin is where an imported relation came from, empty for one made
+	// here. Like Owner it is filled in from the entry, never the payload.
+	Origin string `json:"origin,omitempty"`
 }
 
 // CapabilityPayload represents a capability granting a principal permission

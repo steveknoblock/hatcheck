@@ -33,6 +33,7 @@ type Store struct {
 	// stash entry. Own wins, so importing something you already had does not
 	// move it out of your own data. Guarded by mu, like Log.
 	originByHash map[string]string
+	originByName map[string]string
 
 	// entryKeys holds EntryKey for every entry in the log, so AppendNew can
 	// tell an entry it already has from a new one. Guarded by mu.
@@ -54,6 +55,7 @@ func New(metaPath string, indexes ...Index) (*Store, error) {
 
 		tagsByHash:   make(map[string][]string),
 		originByHash: make(map[string]string),
+		originByName: make(map[string]string),
 		entryKeys:    make(map[string]struct{}),
 	}
 	for _, idx := range indexes {
@@ -423,6 +425,19 @@ func (s *Store) noteStashTags(entry Entry) {
 	}
 }
 
+// noteNameOrigin records where the latest entry for a name came from.
+// Callers must hold s.mu for writing (or be single-threaded, as in New).
+func (s *Store) noteNameOrigin(entry Entry) {
+	if entry.Op != OpNameCreate && entry.Op != OpNameUpdate {
+		return
+	}
+	var p NamePayload
+	if err := json.Unmarshal(entry.Payload, &p); err != nil {
+		return
+	}
+	s.originByName[p.Label] = entry.Origin
+}
+
 // OriginOf says where the content with this hash came from: "" for content
 // made here (or not known at all), otherwise the source it was imported
 // from. It is a map lookup.
@@ -436,6 +451,7 @@ func (s *Store) buildIndexes() {
 	for _, entry := range s.Log {
 		s.entryKeys[EntryKey(entry)] = struct{}{}
 		s.noteStashTags(entry)
+		s.noteNameOrigin(entry)
 		for _, idx := range s.indexes {
 			idx.Add(entry)
 		}
@@ -463,6 +479,7 @@ func (s *Store) appendUnlocked(entries []Entry) error {
 	for _, entry := range entries {
 		s.entryKeys[EntryKey(entry)] = struct{}{}
 		s.noteStashTags(entry)
+		s.noteNameOrigin(entry)
 		for _, idx := range s.indexes {
 			idx.Add(entry)
 		}
@@ -920,6 +937,9 @@ func (s *Store) RelationsByPredicate(rel string) []RelationPayload {
 type NameEntry struct {
 	Label string `json:"label"`
 	Hash  string `json:"hash"`
+	// Origin is where the name's latest change was imported from, empty if
+	// it was made here.
+	Origin string
 }
 
 // NamesInNamespace returns all Names whose label starts with namespace+"/".
@@ -931,7 +951,11 @@ func (s *Store) NamesInNamespace(namespace string) []NameEntry {
 	prefix := namespace + "/"
 	if idx, ok := s.indexMap["name"]; ok {
 		if nl, ok := idx.(NameLister); ok {
-			return nl.ListNamespace(prefix)
+			names := nl.ListNamespace(prefix)
+			for i := range names {
+				names[i].Origin = s.originByName[prefix+names[i].Label]
+			}
+			return names
 		}
 	}
 	return []NameEntry{}

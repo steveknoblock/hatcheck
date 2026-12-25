@@ -24,7 +24,7 @@ POST /restore[?dry_run=1][&continues=<predicate>]...[&toggles=<predicate>]...
 Content-Type: application/x-ndjson
 ```
 
-`dry_run=1` reports what would happen and writes nothing. `continues` is repeated for each relation predicate meaning "the From document continues the To document" (Deep passes `deep:supersedes` and `supersedes`). With none given, no document counts as continuing another, so every clash keeps yours and saves a copy.
+`dry_run=1` reports what would happen and writes nothing. `continues` is repeated for each relation predicate meaning "the From document continues the To document" (Deep passes `deep:supersedes` and `supersedes`). Imported relations are ignored, here and for `toggles`. With none given, no document counts as continuing another, so every clash keeps yours and saves a copy.
 
 `toggles` is repeated for each relation predicate that works as an on/off switch (Deep passes `deep:archived-in`, `deep:archived` and `archived`). A switch is one post, one predicate and one target with its last `:true` / `:false` removed, so `cooking:true` and `cooking:false` are the same switch for a post, and `ideas:true` is another. The last entry for a switch decides its state, so restore skips a backup entry when the store already holds a newer entry (by the log entry's date) for the same switch, rather than adding it after the newer one and undoing it. Counted under `entries.skipped`. With no `toggles`, switch entries are added like any others.
 

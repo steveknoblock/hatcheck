@@ -42,6 +42,12 @@ Every log entry may carry an `origin`. An import or share stamps each entry it a
 
 For content (a hash), the answer is `""` if any stash entry for it was made here, even if the same content was also imported, and otherwise the origin of the first stash entry. Importing something you already had does not move it out of your own data. `/bulk/objects` and `/object-meta` return it as `origin`.
 
+The same separation is visible elsewhere:
+
+* `GET /query?...&own=1` leaves out hashes whose content has an origin.
+* `GET /relations` gives each relation its `origin`. An application should not let an imported relation decide anything about the user's own data.
+* `GET /names` gives each name the `origin` of its latest change. An import made by a signed-in user never changes a name made here.
+
 ## `POST /bulk/objects`
 
 Body: `{"hashes":["<64 hex>", ...]}`, at most 100 hashes, 64 KiB of body.

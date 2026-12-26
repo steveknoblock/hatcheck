@@ -515,7 +515,7 @@
 
         .tab-strip-hash span { color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-        /* Editor header (share + save) */
+        /* Editor header (save) */
         .editor-header {
             padding: 8px 16px;
             border-bottom: 1px solid var(--border);
@@ -1106,9 +1106,6 @@
     <div class="header-right">
         <button class="btn btn-ghost" onclick="newObject()" title="New object in current namespace">+ New</button>
         <button class="btn btn-ghost" onclick="newCollection()" title="Build a new collection from existing objects">+ New Collection</button>
-        <button class="btn btn-ghost" onclick="triggerImport()" title="Import a shared archive">↓ Import</button>
-        <input type="file" id="import-file-input" accept=".tar.gz,.gz" style="display:none" onchange="handleImportFile(this)">
-        <button class="btn btn-ghost" id="export-btn" onclick="exportNamespace()" disabled title="Export the current namespace">↑ Export</button>
         <div class="status">
             <div class="status-dot"></div>
             <span id="status-text">ready</span>
@@ -1161,9 +1158,7 @@
             </div>
         </div>
 
-        <!-- Save always visible above tab panels. Export lives in the top
-             toolbar now (see header), since it exports the whole current
-             namespace rather than just the document open here. -->
+        <!-- Save always visible above tab panels. -->
         <div class="editor-header" id="editor-header">
             <button class="btn btn-primary" id="save-btn" onclick="saveContent()" disabled>Save</button>
         </div>
@@ -1666,7 +1661,6 @@ async function loadNamespace() {
     currentHash  = null;
     currentLabel = null;
     editorDirty  = false;
-    document.getElementById('export-btn').disabled = true;
     renderBreadcrumb();
     renderEditor(null, null);
 
@@ -1675,7 +1669,6 @@ async function loadNamespace() {
         if (!res.ok) throw new Error('Failed to load namespace');
         nameList = await res.json();
         renderNameList();
-        document.getElementById('export-btn').disabled = false;
         addRecentNamespace(namespace);
     } catch (err) {
         showToast('Error', err.message, true);
@@ -3008,88 +3001,6 @@ function renderBreadcrumb() {
         : '';
 
     el.innerHTML = ns + parts.join('<span class="crumb-sep"> / </span>');
-}
-
-// ── Export ──
-// Exports the whole current namespace as a tar.gz archive — every name
-// currently defined in it, and everything reachable from those names.
-// Previously this button ("Share") exported just the single open
-// document; it now covers the whole namespace, so it lives in the top
-// toolbar rather than the per-document editor header, and only needs a
-// namespace loaded rather than a document open.
-async function exportNamespace() {
-    if (!namespace) return;
-
-    const url = `${API}/export?source=${encodeURIComponent(namespace)}&namespace=${encodeURIComponent(namespace)}`;
-
-    // A plain <a href="..."> navigation sends no custom headers at all —
-    // not Authorization, not X-User-ID, not X-Capability-Token — so it
-    // always 401s against an auth-gated endpoint regardless of who's
-    // asking. Fetch it through apiFetch (which attaches those headers)
-    // and download the resulting blob instead.
-    try {
-        const res = await apiFetch(url);
-        if (!res.ok) {
-            const msg = await res.text();
-            throw new Error(msg || `HTTP ${res.status}`);
-        }
-        const blob = await res.blob();
-        const blobUrl = URL.createObjectURL(blob);
-
-        const a = document.createElement('a');
-        a.href = blobUrl;
-        a.download = namespace + '.tar.gz';
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        URL.revokeObjectURL(blobUrl);
-
-        showToast('Exported', `${namespace} → ${namespace}.tar.gz`);
-    } catch (err) {
-        showToast('Export failed', err.message, true);
-    }
-}
-
-// ── Import ──
-function triggerImport() {
-    document.getElementById('import-file-input').click();
-}
-
-async function handleImportFile(input) {
-    const file = input.files[0];
-    if (!file) return;
-
-    input.value = '';
-    showToast('Importing', file.name);
-
-    try {
-        const res = await apiFetch(`${API}/import`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/gzip' },
-            body: file,
-        });
-
-        if (!res.ok) {
-            const msg = await res.text();
-            throw new Error(msg);
-        }
-
-        const prevNamespaces = [...allNamespaces];
-        await fetchNamespaces();
-        const newNs = allNamespaces.find(ns => !prevNamespaces.includes(ns));
-
-        if (newNs) {
-            document.getElementById('ns-input').value = newNs;
-            namespace = newNs;
-            await loadNamespace();
-            showToast('Imported', `Switched to namespace: ${newNs}`);
-        } else {
-            showToast('Imported', file.name);
-        }
-
-    } catch (err) {
-        showToast('Import failed', err.message, true);
-    }
 }
 
 // ── Helpers ──

@@ -49,7 +49,7 @@ Groups three pools matching the cost profile of the API routes. Constructed once
 |---------|--------------------------------------------------------------------|
 | `Read`  | `/fetch`, `/list`, `/query`, `/namespaces`, `/names`, `/relations`, `/tags`, `/object-meta` |
 | `Write` | `/stash`, `/collection`, `/relation`, `/name`                      |
-| `Admin` | `/export`, `/import`, `/capability`, `/capability/revoke`          |
+| `Admin` | `/capability`, `/capability/revoke`                                |
 
 ---
 

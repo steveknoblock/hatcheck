@@ -144,7 +144,7 @@ func TestRestoreRouteIsOpenToSignedInUsers(t *testing.T) {
 	}
 	line := src[i : i+200]
 	if strings.Contains(line, "PermAdmin") || strings.Contains(line, "cm.Protect") {
-		t.Error("/restore must be auth-only like /import: users restore their own data")
+		t.Error("/restore must be auth-only like /stash: users restore their own data")
 	}
 }
 

@@ -20,7 +20,7 @@ The first line of the file is a single JSON object:
 ```
 
 - A build refuses to load a log in another format or a newer version than it supports, and leaves the file untouched. A stale binary therefore fails with a clear message instead of misreading the log.
-- The header is not an entry: it is never added to `Store.Log`, never passed to an index and never exported.
+- The header is not an entry: it is never added to `Store.Log`, never passed to an index.
 - `LogVersion` in `internal/metadata/header.go` is the newest version a build understands. Raise it only when the file encoding or the meaning of entries changes in a way older builds would misread.
 - A log with no header (written before headers existed) is upgraded on first boot.
 
@@ -44,7 +44,7 @@ Without this, boot dropped a broken last line from memory but left it in the fil
 - A broken last line is copied to `log.json.crash-<time>` and then cut off the file, so the file matches what was loaded and the next append starts on its own line.
 - A complete last line with no newline after it gets one. A header with no newline after it is handled the same way.
 - `WriteFileAtomic` flushes the directory after the rename, so the rename itself survives a power cut.
-- Export skips a broken last line and leaves the file unchanged. Import refuses a destination log with a broken last line, before writing anything, and asks you to start the server once to repair it. A destination log that only lacks a final newline gets one before the import appends.
+- `hatcheck verify` skips a broken last line and leaves the file unchanged.
 
 ## 6. Operational protection
 
@@ -71,7 +71,7 @@ Not in a backup: `.env`, including `HATCHECK_SIGNING_KEY`. Keep the key somewher
 
 ## Object writes
 
-Objects in `objects/` are written the same way as whole-file rewrites of the log (`internal/cas/write.go`), by both stash and import.
+Objects in `objects/` are written the same way as whole-file rewrites of the log (`internal/cas/write.go`), by stash.
 
 - The content goes to a `.tmp-*` file in the shard directory, is flushed, and is renamed into place, and the directories are flushed. A crash leaves the object whole or absent.
 - The object is on disk before its log entry is appended.
@@ -84,14 +84,9 @@ Objects in `objects/` are written the same way as whole-file rewrites of the log
 - If the write or the flush fails, the partial entry is cut off again and the request fails. If it cannot be cut off, the store takes no more entries until the server is restarted, which repairs the log.
 - A stash, collection or relation whose entry cannot be recorded is reported as failed. The object stays in `objects/`, and saving again records it.
 
-## Import
-
-- An archive entry under `objects/` is accepted only if it is a regular file named `objects/<2 hex>/<hex>`. Anything else stops the import, so an archive cannot write outside the store.
-- The imported log entries are appended in one write and flushed. If that fails they are cut off again. Objects already written stay, and are harmless.
-
 ## Hashes as paths
 
-An object's path is built from its hash, so a hash from outside must be exactly 64 lowercase hex characters (`cas.ValidHash`). This is checked by fetch, by the name and collection endpoints, and when export follows references inside stored objects.
+An object's path is built from its hash, so a hash from outside must be exactly 64 lowercase hex characters (`cas.ValidHash`). This is checked by fetch, by the name and collection endpoints.
 
 ## Not protected
 
@@ -104,5 +99,4 @@ An object's path is built from its hash, so a hash from outside must be exactly 
 
 - `internal/metadata/header_test.go` covers headers: creation, upgrade of a header-less log, refusal of newer versions and other formats.
 - `internal/metadata/recovery_test.go` covers the sequence crash, boot, append, boot, which is where the original bug hid.
-- `internal/share/share_test.go` covers export and import around headers and interrupted writes.
-- `internal/share/verify_test.go` covers the checks made by `hatcheck verify`.
+- `internal/verify/verify_test.go` covers the checks made by `hatcheck verify`.

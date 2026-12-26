@@ -1,6 +1,6 @@
 # Restore
 
-`POST /restore` puts a user's own backup back. Any signed-in user may call it; like `/import` and `/stash` it needs no capability. It is for recovering your own data, not for bringing in somebody else's: use `POST /import/backup` for that (see "Importing somebody else's file" below), which keeps the data apart.
+`POST /restore` puts a user's own backup back. Any signed-in user may call it; like `/stash` it needs no capability. It is for recovering your own data, not for bringing in somebody else's: use `POST /import/backup` for that (see "Importing somebody else's file" below), which keeps the data apart.
 
 ## Rules
 

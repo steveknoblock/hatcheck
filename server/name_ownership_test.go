@@ -1,9 +1,6 @@
 package main
 
 import (
-	"archive/tar"
-	"bytes"
-	"compress/gzip"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -197,68 +194,6 @@ func TestRelationBodyCannotClaimAnOwner(t *testing.T) {
 	rels := meta.RelationsByPredicate("supersedes")
 	if len(rels) != 1 || rels[0].Owner != "mallory" {
 		t.Errorf("relation read back as %+v, want owner mallory", rels)
-	}
-}
-
-func archiveWithLog(t *testing.T, source string, entries []map[string]any) []byte {
-	t.Helper()
-	var buf bytes.Buffer
-	gz := gzip.NewWriter(&buf)
-	tw := tar.NewWriter(gz)
-	add := func(name string, data []byte) {
-		if err := tw.WriteHeader(&tar.Header{Name: name, Mode: 0644, Size: int64(len(data))}); err != nil {
-			t.Fatal(err)
-		}
-		tw.Write(data)
-	}
-	add("manifest.json", []byte(`{"source":"`+source+`","version":"1","objects":0}`))
-	logJSON, _ := json.Marshal(entries)
-	add("metadata/log.json", logJSON)
-	tw.Close()
-	gz.Close()
-	return buf.Bytes()
-}
-
-func TestImportHandlerKeepsImportsInsideTheUsersArea(t *testing.T) {
-	_, objPath, metaPath, _ := newTestEnv(t)
-	namePayload, _ := json.Marshal(map[string]string{"label": "ideas", "hash": ownerTestHash})
-	rolePayload, _ := json.Marshal(map[string]string{"principal": "mallory", "role": "admin", "assigned_by": "root"})
-	archive := archiveWithLog(t, "alice", []map[string]any{
-		{"op": "name-create", "created": "2026-01-01T00:00:00Z", "owner": "alice", "payload": json.RawMessage(namePayload)},
-		{"op": "role-assign", "created": "2026-01-01T00:00:00Z", "payload": json.RawMessage(rolePayload)},
-	})
-
-	w := httptest.NewRecorder()
-	importHandler(w, httptest.NewRequest(http.MethodPost, "/import", bytes.NewReader(archive)), objPath, metaPath, VerifiedRequest{Principal: "mallory"})
-	if w.Code != http.StatusOK {
-		t.Fatalf("import: %d %s", w.Code, w.Body.String())
-	}
-
-	data, err := os.ReadFile(filepath.Join(metaPath, "log.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	log := string(data)
-	if !strings.Contains(log, `"label":"mallory/alice/ideas"`) {
-		t.Errorf("name not placed under the importer's own prefix:\n%s", log)
-	}
-	if strings.Contains(log, `"owner":"alice"`) {
-		t.Errorf("the archive's claim that alice owns the entry was believed:\n%s", log)
-	}
-	if !strings.Contains(log, `"owner":"mallory"`) {
-		t.Errorf("the importer was not recorded as owner:\n%s", log)
-	}
-	if strings.Contains(log, "role-assign") {
-		t.Errorf("a role assignment in an archive was applied by a user import:\n%s", log)
-	}
-}
-
-func TestImportHandlerNeedsAUser(t *testing.T) {
-	_, objPath, metaPath, _ := newTestEnv(t)
-	w := httptest.NewRecorder()
-	importHandler(w, httptest.NewRequest(http.MethodPost, "/import", bytes.NewReader(makeArchive(t, "bob"))), objPath, metaPath, VerifiedRequest{})
-	if w.Code != http.StatusUnauthorized {
-		t.Errorf("import with no user: %d, want 401", w.Code)
 	}
 }
 

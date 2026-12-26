@@ -94,8 +94,8 @@ Four independent token-bucket pools. Each is counted separately for every (appli
 
 | Pool    | Routes                                                                                          | Interval env var                | Burst env var                | Default |
 |---------|--------------------------------------------------------------------------------------------------|----------------------------------|--------------------------------|---------|
-| Read    | `/fetch`, `/list`, `/query`, `/namespaces`, `/names`, `/relations`, `/tags`, `/dates`, `/export` | `HATCHECK_RATE_READ_INTERVAL`   | `HATCHECK_RATE_READ_BURST`    | 20ms / 200 |
-| Write   | `/stash`, `/collection`, `/relation`, `/name`, `/import`, `/import/backup`, `/restore`                                      | `HATCHECK_RATE_WRITE_INTERVAL`  | `HATCHECK_RATE_WRITE_BURST`   | 100ms / 50 |
+| Read    | `/fetch`, `/list`, `/query`, `/namespaces`, `/names`, `/relations`, `/tags`, `/dates` | `HATCHECK_RATE_READ_INTERVAL`   | `HATCHECK_RATE_READ_BURST`    | 20ms / 200 |
+| Write   | `/stash`, `/collection`, `/relation`, `/name`, `/import/backup`, `/restore`                                      | `HATCHECK_RATE_WRITE_INTERVAL`  | `HATCHECK_RATE_WRITE_BURST`   | 100ms / 50 |
 | Admin   | `/capability`, `/capability/revoke`, `/capabilities`, `/principals`, `/config`, `/role/*`        | `HATCHECK_RATE_ADMIN_INTERVAL`  | `HATCHECK_RATE_ADMIN_BURST`   | 1s / 20 |
 | Bulk    | `/bulk/log`, `/bulk/objects` (charged one token per entry or object, see `server/bulk.md`) | `HATCHECK_RATE_BULK_INTERVAL`  | `HATCHECK_RATE_BULK_BURST`   | 2ms / 2000 |
 | Server-wide ceiling | every route above, all users and applications together              | `HATCHECK_RATE_CEILING_INTERVAL` | `HATCHECK_RATE_CEILING_BURST` | 1ms / 2000 |
@@ -160,7 +160,7 @@ Reading stays open to every signed-in user. Changing names does not:
 
 Every new log entry also records its owner: the user who made it. Entries written earlier, and entries made by the local command line, have no owner. Relations carry their owner when they are read back (`GET /relations`), so an application can follow only the relations a particular user made.
 
-`POST /import` is a user action. Its names are placed under `<your user ID>/<archive source>/`, every imported entry is recorded as yours (whatever owner the archive claims is ignored), and only content is imported (stashes, collections, relations and names). Each imported entry is also marked with an `origin`, the archive's source name cleaned to letters, digits, `.`, `_` and `-` (whatever origin the archive claims is ignored), so applications can keep imported data apart from your own; see `server/bulk.md`. Capabilities, revocations and role changes in an archive are dropped. To restore a whole store, an administrator uses the command line `hatcheck import`, which has none of these limits.
+To back up or restore a whole store, use `backup.sh` and `restore.sh`. A user backs up their own data through an application such as Deep, restores it with `POST /restore`, and brings in somebody else's with `POST /import/backup`; see `server/restore.md`.
 
 ### Who can use the server
 
@@ -311,11 +311,6 @@ cat myfile.txt | ./hatcheck stash
 ./hatcheck query -index relation -key rel:<predicate>
 ./hatcheck query -index tag -key ideas -json
 
-# Export / import
-./hatcheck export -source <namespace>
-./hatcheck export -source <namespace> -name <namespace/label>
-./hatcheck import archive.tar.gz
-
 # Capability management (requires HATCHECK_SIGNING_KEY)
 ./hatcheck capability issue -hash <hash> -perm read -principal alice
 ./hatcheck capability issue -hash <hash> -perm write -principal bob -email bob@example.com -ttl 168h
@@ -340,7 +335,7 @@ Run tests for individual packages:
 ```bash
 go test -v ./internal/cas/...
 go test -v ./internal/metadata/...
-go test -v ./internal/share/...
+go test -v ./internal/verify/...
 go test -v ./server/...
 ```
 
@@ -389,10 +384,6 @@ Every route below except `/auth/*` and `/ui/*` requires `Authorization: Bearer <
 
 | Method | Endpoint                                        | Capability | Description                                        |
 |--------|----------------------------------------------------|------------|-------------------------------------------------------|
-| GET    | `/export?source=<label>`                          | admin      | Export the whole store, including the full log, as tar.gz |
-| GET    | `/export?source=<ns>&name=<ns/label>`             | read       | Export a single named document (mutually exclusive with `namespace=`) |
-| GET    | `/export?source=<label>&namespace=<ns>`           | read       | Export everything reachable from a namespace's names (mutually exclusive with `name=`) |
-| POST   | `/import`                                          | —          | Import a tar.gz archive; names are prefixed `source/label` |
 | POST   | `/import/backup`                                   | —          | Import someone else's backup file, kept apart from your own; see `server/restore.md` |
 | POST   | `/restore`                                         | —          | Restore your own backup (names, dates and history kept; add-only); see `server/restore.md` |
 
@@ -494,24 +485,6 @@ Response shape:
 }
 ```
 
-### Export a namespace
-
-```bash
-curl "http://localhost:8090/export?source=bob&namespace=bob" \
-     -H "Authorization: Bearer $SESSION_JWT" \
-     -H "X-Capability-Token: $CAP" \
-     -o bob.tar.gz
-```
-
-### Import an archive
-
-```bash
-curl -X POST http://localhost:8090/import \
-     -H "Authorization: Bearer $SESSION_JWT" \
-     -H "Content-Type: application/gzip" \
-     --data-binary @bob.tar.gz
-```
-
 ### Issue a capability (admin)
 
 ```bash
@@ -540,7 +513,8 @@ Hatcheck-Go/
         auth/                   # Stytch client wrapper
         cas/                    # Content addressable store
         metadata/                # Metadata log and indexes
-        share/                   # Export and import
+        restore/                 # Backup restore and import
+        verify/                  # Store checks
     server/                     # HTTP server, auth/capability/role middleware and handlers
     ui/
         index.html              # Main document UI

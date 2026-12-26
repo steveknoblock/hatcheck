@@ -1,6 +1,6 @@
 # Bulk reads
 
-Two routes let a program copy what Hatcheck holds without one request per object. They are for backup and restore, export, and an application loading a page of posts in one go.
+Two routes let a program copy what Hatcheck holds without one request per object. They are for backup and restore, sharing, and an application loading a page of posts in one go.
 
 Both need only a read capability, like every other read. They are limited by size, not by request count (see `ratelimit.md`).
 
@@ -14,7 +14,7 @@ Each line:
 {"pos":12,"op":"name-create","created":"2026-12-16T09:30:00Z","owner":"user-test-...","origin":"alice-notes","payload":{...}}
 ```
 
-`origin` is present only on entries that came in through an import or share, and names the source (letters, digits, `.`, `_` and `-` only). Entries made here have none. See "Origin" below.
+`origin` is present only on entries that came in through an import or share, and names the sender (letters, digits, `.`, `_` and `-` only). Entries made here have none. See "Origin" below.
 
 Response headers:
 
@@ -38,7 +38,7 @@ The bootstrap token does not make a request an admin one here: it works only on 
 
 ## Origin
 
-Every log entry may carry an `origin`. An import or share stamps each entry it adds with the cleaned name of its archive's source, and discards any origin the archive itself claimed. Everything made here, and everything written before the field existed, has no origin and counts as the user's own. This lets an application keep imported data apart from a user's own: Deep shows only origin-less entries in a user's own streams and notebooks.
+Every log entry may carry an `origin`. An import (`POST /import/backup`) stamps each entry it adds with the sender's name, and discards any origin the file claimed. Everything made here, and everything written before the field existed, has no origin and counts as the user's own. This lets an application keep imported data apart from a user's own: Deep shows only origin-less entries in a user's own streams and notebooks.
 
 For content (a hash), the answer is `""` if any stash entry for it was made here, even if the same content was also imported, and otherwise the origin of the first stash entry. Importing something you already had does not move it out of your own data. `/bulk/objects` and `/object-meta` return it as `origin`.
 

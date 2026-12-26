@@ -38,7 +38,7 @@ services:
       # (1s interval, burst of 20) are sized for interactive UI browsing
       # (many endpoints — /capabilities, /principals, /config, /roles,
       # /role/grants — get polled per tab switch), not just infrequent
-      # one-off actions like /export or /capability. Admin's real
+      # one-off actions like /capability. Admin's real
       # protection is PermAdmin possession, not this limit; this is a
       # backstop against a runaway client, not the primary defense.
       HATCHECK_CAPABILITY_EXPIRY: ${HATCHECK_CAPABILITY_EXPIRY:-}

@@ -160,7 +160,7 @@ func (rl *RateLimitMiddleware) Limit(
 type RateLimiters struct {
 	Read  *RateLimitMiddleware // /fetch, /list, /query, /namespaces, /names, /relations, /tags, /object-meta
 	Write *RateLimitMiddleware // /stash, /collection, /relation, /name
-	Admin *RateLimitMiddleware // /export, /import, /capability, /capability/revoke
+	Admin *RateLimitMiddleware // /capability, /capability/revoke
 	// Bulk is charged by size, not by request: one token per log entry or
 	// object a bulk read asks for (see bulk.go). It has its own allowance so
 	// a backup cannot use up a user's interactive reads, and it shares the

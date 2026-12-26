@@ -19,7 +19,7 @@ Hatcheck-Go/
         auth/           # Stytch client wrapper
         cas/            # Content addressable store
         metadata/       # Metadata log and indexes
-        share/          # Export and import
+        verify/         # Store checks
     server/             # HTTP server: auth, capability, role, admin handlers
     ui/
         index.html      # Main document UI
@@ -128,7 +128,7 @@ See `SETUP.md` for the full endpoint reference including capability requirements
 | Content              | `/stash`, `/fetch`, `/list`, `/query` |
 | Names/Namespaces     | `/namespaces`, `/names`, `/name` |
 | Collections/Relations| `/collection`, `/relation`, `/relations`, `/tags`, `/dates` |
-| Share                | `/export` (whole-namespace, single-document, or cross-namespace), `/import` (whole-namespace) |
+| Share                | `/import/backup` (someone else's backup file, kept apart); `/restore` (your own) |
 | Capability admin     | `/capability`, `/capability/revoke`, `/capabilities`, `/principals` |
 | Roles                | `/role/assign`, `/role/revoke`, `/roles`, `/role/grant`, `/role/grant/revoke`, `/role/grants` |
 | Config               | `/config` |
@@ -143,8 +143,6 @@ hatcheck stash "content with #tags"
 hatcheck fetch <hash>
 hatcheck list [-json]
 hatcheck query -index tag -key ideas [-json]
-hatcheck export -source bob [-name namespace/label] [-o file.tar.gz]
-hatcheck import archive.tar.gz
 hatcheck capability issue -hash <hash> -perm read -principal alice
 hatcheck capability revoke -id <capability-id> -reason "..."
 hatcheck capability list [-principal alice] [-hash <hash>] [-json]
@@ -156,18 +154,10 @@ Environment variables: `HATCHECK_DATA`, `HATCHECK_META`, `HATCHECK_UI` (server a
 
 ---
 
-## Share Package (`internal/share`)
+## Sharing
 
-- **Whole-namespace export** — bundles all objects reachable from a namespace's names
-- **Single-document export** — `name=` traverses reachable objects from one named root instead
-- **Cross-namespace export** — `namespace=` exports a different namespace than the one identified by `source`
-- Reachability follows Collections and Relations recursively with **cycle detection** via visited set
-- **Import** — unpacks archive, skips duplicate objects silently, prefixes name labels with source identifier
-- Namespace collision handled by `source/label` prefixing — e.g. `bob/my-document`
-- Manifest records source, date, version, object count, and name for partial exports
-- Export and Import both live beside each other in the UI toolbar as whole-namespace-first operations (Export was formerly "Share," scoped to the single open document — this was changed and the button moved to sit next to Import)
-
----
+- The tar.gz export and import were removed. Whole stores are copied with `backup.sh`; users' own data and sharing use the backup file format (`server/restore.md`).
+- `internal/verify` checks a store on disk (`hatcheck verify`).
 
 ## UI
 
@@ -175,7 +165,7 @@ Environment variables: `HATCHECK_DATA`, `HATCHECK_META`, `HATCHECK_UI` (server a
 - Two pages: `ui/index.html` (main document UI) and `ui/admin.html` (capability/role admin), sharing `toast.js`/`toast.css`
 - **Left panel** — namespace input at top, By Namespace / By Date toggle, name/collection tree below, relations list
 - **Right panel** — breadcrumb trail, Editor / Relations tabs, editor header with Save button, textarea editor
-- **Toolbar** — New, New Collection, Import, Export, connection status, Sign Out
+- **Toolbar** — New, New Collection, connection status, Sign Out
 - **Draggable divider** between panels
 - **Tree navigation** — Names expand into Collections, drill down to leaf text objects
 - **Breadcrumb** — clickable path back up the navigation stack
@@ -201,7 +191,7 @@ The Name label stays stable. All intermediate versions preserved in CAS.
 ## Test Coverage
 - `internal/cas` — 9 tests
 - `internal/metadata` — 155 tests (tag/date/name/relation/kind/created/capability/role indexes, plus log/metadata integration)
-- `internal/share` — 23 tests
+- `internal/verify` — checks of a store on disk
 - `server` — 88 tests (auth, capability middleware, role admin, role capability, general server/handler tests)
 - **Total: 275 tests, all passing**
 

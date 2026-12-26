@@ -4,11 +4,21 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 
 	"github.com/steveknoblock/hatcheck/internal/cas"
 	"github.com/steveknoblock/hatcheck/internal/metadata"
 )
+
+var senderName = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
+
+// ValidSender reports whether from can name a sender: letters, digits, '.',
+// '_' and '-', at most 64, and not only dots. It becomes a name segment and
+// the origin of what is imported.
+func ValidSender(from string) bool {
+	return senderName.MatchString(from) && strings.Trim(from, ".") != ""
+}
 
 // ErrNameInUse is returned when the recipient already has names of their own
 // where the sender's would be filed.

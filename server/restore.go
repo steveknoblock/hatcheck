@@ -11,7 +11,6 @@ import (
 	"github.com/steveknoblock/hatcheck/internal/cas"
 	"github.com/steveknoblock/hatcheck/internal/metadata"
 	"github.com/steveknoblock/hatcheck/internal/restore"
-	"github.com/steveknoblock/hatcheck/internal/share"
 )
 
 const (
@@ -59,8 +58,7 @@ func restoreHandler(w http.ResponseWriter, req *http.Request, store *cas.Store, 
 // restore.Import. Anyone signed in may import.
 func importBackupHandler(w http.ResponseWriter, req *http.Request, store *cas.Store, meta *metadata.Store, rl *RateLimitMiddleware, vr VerifiedRequest) {
 	from := req.URL.Query().Get("from")
-	// The same characters an archive's source may use, and not only dots.
-	if from != share.CleanOrigin(from) || strings.Trim(from, ".") == "" {
+	if !restore.ValidSender(from) {
 		http.Error(w, "from must name the sender using letters, digits, '.', '_' or '-' (at most 64)", http.StatusBadRequest)
 		return
 	}

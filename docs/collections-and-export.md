@@ -1,3 +1,5 @@
+Note: the Import and Export buttons described below have since been removed.
+
 "+ New Collection" sits in the header next to "+ New" and "↓ Import", as you confirmed. Clicking it replaces the whole editor/relations area with a dedicated builder — deliberately not a third tab, since Editor and Relations are both views onto whatever object is currently open, while building a Collection is composing several other objects into a brand new one. Trying to force it into the same tab-strip would've been the wrong shape for what it actually is.
 
 The Import feature accepts a compressed file of objects and brings them into the current workspace.

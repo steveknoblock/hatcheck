@@ -8,13 +8,11 @@ import (
 	"io"
 	"log"
 	"net/http"
-	"os"
 	"time"
 
 	"github.com/steveknoblock/hatcheck/internal/auth"
 	"github.com/steveknoblock/hatcheck/internal/cas"
 	"github.com/steveknoblock/hatcheck/internal/metadata"
-	"github.com/steveknoblock/hatcheck/internal/share"
 )
 
 // Perm constants define the operations a capability may authorize.
@@ -567,102 +565,6 @@ func datesHandler(w http.ResponseWriter, req *http.Request, meta *metadata.Store
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(dates)
-}
-
-// exportHandler streams a tar.gz archive to the client.
-// GET /export?source=bob
-// GET /export?source=bob&name=my-document
-// GET /export?source=bob&namespace=bob
-// name and namespace are mutually exclusive; specifying both is an error.
-func exportHandler(w http.ResponseWriter, req *http.Request, objPath, metaPath string, vr VerifiedRequest) {
-	if req.Method != http.MethodGet {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-
-	source := req.URL.Query().Get("source")
-	name := req.URL.Query().Get("name")
-	namespace := req.URL.Query().Get("namespace")
-
-	if source == "" {
-		http.Error(w, "missing source parameter", http.StatusBadRequest)
-		return
-	}
-	if name != "" && namespace != "" {
-		http.Error(w, "name and namespace are mutually exclusive", http.StatusBadRequest)
-		return
-	}
-	// With neither, the archive is the whole store and its whole log, which
-	// holds signed capability tokens and role assignments. Reading content
-	// is open to every user; those are not.
-	if name == "" && namespace == "" && vr.Capability.Perm != PermAdmin {
-		http.Error(w, "a full export needs an admin capability; give name= or namespace= to export part of the store", http.StatusForbidden)
-		return
-	}
-
-	tmp, err := os.CreateTemp("", "hatcheck-export-*.tar.gz")
-	if err != nil {
-		http.Error(w, "failed to create temp file", http.StatusInternalServerError)
-		return
-	}
-	defer os.Remove(tmp.Name())
-	tmp.Close()
-
-	if err := share.Export(objPath, metaPath, source, name, namespace, tmp.Name()); err != nil {
-		http.Error(w, "export failed: "+err.Error(), http.StatusInternalServerError)
-		return
-	}
-
-	filename := source + ".tar.gz"
-	w.Header().Set("Content-Type", "application/gzip")
-	w.Header().Set("Content-Disposition", "attachment; filename=\""+filename+"\"")
-	http.ServeFile(w, req, tmp.Name())
-}
-
-// importHandler accepts a tar.gz archive as the request body and imports it.
-// POST /import
-func importHandler(w http.ResponseWriter, req *http.Request, objPath, metaPath string, vr VerifiedRequest) {
-	if req.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-
-	if vr.Principal == "" {
-		http.Error(w, "missing user identity", http.StatusUnauthorized)
-		return
-	}
-
-	tmp, err := os.CreateTemp("", "hatcheck-import-*.tar.gz")
-	if err != nil {
-		http.Error(w, "failed to create temp file", http.StatusInternalServerError)
-		return
-	}
-	defer os.Remove(tmp.Name())
-
-	if _, err := io.Copy(tmp, req.Body); err != nil {
-		tmp.Close()
-		http.Error(w, "failed to read upload", http.StatusBadRequest)
-		return
-	}
-	tmp.Close()
-
-	// An import over HTTP is made by a signed-in user, so it can only add
-	// content, under that user's own name prefix, recorded as theirs. The
-	// route does not check for an admin capability, so every caller is
-	// treated this way; an administrator restoring everything uses the
-	// command line, which has no such limits.
-	opts := share.ImportOptions{
-		Owner:       vr.Principal,
-		NamePrefix:  vr.Principal + "/",
-		ContentOnly: true,
-	}
-	if err := share.ImportWith(tmp.Name(), objPath, metaPath, opts); err != nil {
-		http.Error(w, "import failed: "+err.Error(), http.StatusInternalServerError)
-		return
-	}
-
-	w.WriteHeader(http.StatusOK)
-	fmt.Fprintln(w, "import successful")
 }
 
 // issueHandler creates and signs a new capability for the given principal,

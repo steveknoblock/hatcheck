@@ -80,17 +80,6 @@ func registerRoutes(
 	http.HandleFunc("/dates", Adapt(am.RequireAuth(rl.Read.Limit(cm.Protect(PermRead, func(w http.ResponseWriter, req *http.Request, vr VerifiedRequest) {
 		datesHandler(w, req, meta, vr)
 	})))))
-	// /export requires only PermRead, not PermAdmin — every logged-in user
-	// already holds a wildcard read capability from login (see
-	// authenticateHandler), and reading is intentionally universal in this
-	// capability model, so exporting what you can already read follows the
-	// same rule rather than needing a separate admin grant. Rate-limited
-	// under Read to match, not Admin. The exception is a full export (no
-	// name or namespace), which includes the access control entries in the
-	// log: exportHandler requires an admin capability for that.
-	http.HandleFunc("/export", Adapt(am.RequireAuth(rl.Read.Limit(cm.Protect(PermRead, func(w http.ResponseWriter, req *http.Request, vr VerifiedRequest) {
-		exportHandler(w, req, cfg.ObjPath, cfg.MetaPath, vr)
-	})))))
 	// Bulk reads: read capability like any read. Each is limited twice — one
 	// token from the Read pool for the request itself (so a flood of tiny or
 	// malformed requests still costs something), and a charge by size from
@@ -101,7 +90,7 @@ func registerRoutes(
 	http.HandleFunc("/bulk/objects", Adapt(am.RequireAuth(rl.Read.Limit(cm.Protect(PermRead, func(w http.ResponseWriter, req *http.Request, vr VerifiedRequest) {
 		bulkObjectsHandler(w, req, store, meta, rl.Bulk, vr)
 	})))))
-	// /restore is auth-only, like /import and /stash: it puts a user's own
+	// /restore is auth-only, like /stash: it puts a user's own
 	// backup back into their own area. The handler checks that the backup
 	// was made under the signed-in account, and charges the Bulk allowance by
 	// size itself.
@@ -112,22 +101,6 @@ func registerRoutes(
 	// format, but files somebody else's data apart from the user's own.
 	http.HandleFunc("/import/backup", Adapt(am.RequireAuth(rl.Write.Limit(func(w http.ResponseWriter, req *http.Request, vr VerifiedRequest) {
 		importBackupHandler(w, req, store, meta, rl.Bulk, vr)
-	}))))
-	// /import requires only PermWrite, not PermAdmin — importing is
-	// fundamentally a write operation (it creates new objects and Names
-	// from an uploaded archive), so anyone who can write can import,
-	// mirroring /export's "read implies export" rule one level up.
-	// Rate-limited under Write to match, not Admin.
-	// /import is auth-only, no capability required — same as /stash. Both
-	// are creation operations: import establishes ownership for whatever
-	// it creates (share.Import prefixes names with the source identifier),
-	// rather than requiring one first. Requiring PermWrite here would mean
-	// a brand-new user who hasn't stashed anything yet — and so holds no
-	// write capability at all — couldn't import until after they'd
-	// already written something, which doesn't match how /stash works for
-	// exactly the same kind of user.
-	http.HandleFunc("/import", Adapt(am.RequireAuth(rl.Write.Limit(func(w http.ResponseWriter, req *http.Request, vr VerifiedRequest) {
-		importHandler(w, req, cfg.ObjPath, cfg.MetaPath, vr)
 	}))))
 	// POST /capability issues a new capability. Other methods return 405.
 	http.HandleFunc("/capability", Adapt(am.RequireAuth(rl.Admin.Limit(cm.Protect(PermAdmin, func(w http.ResponseWriter, req *http.Request, vr VerifiedRequest) {

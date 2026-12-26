@@ -1,9 +1,6 @@
 package main
 
 import (
-	"archive/tar"
-	"bytes"
-	"compress/gzip"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -75,23 +72,6 @@ func newTestEnv(t *testing.T) (store *cas.Store, objPath, metaPath string, meta 
 		t.Fatalf("failed to create metadata store: %v", err)
 	}
 	return
-}
-
-// makeArchive creates a minimal valid tar.gz archive in memory for import tests.
-func makeArchive(t *testing.T, source string) []byte {
-	t.Helper()
-	var buf bytes.Buffer
-	gz := gzip.NewWriter(&buf)
-	tw := tar.NewWriter(gz)
-
-	manifest := `{"source":"` + source + `","version":"1","objects":0}`
-	hdr := &tar.Header{Name: "manifest.json", Mode: 0644, Size: int64(len(manifest))}
-	tw.WriteHeader(hdr)
-	tw.Write([]byte(manifest))
-
-	tw.Close()
-	gz.Close()
-	return buf.Bytes()
 }
 
 // stashOne is a test helper that stashes content and returns the hash.
@@ -940,125 +920,5 @@ func TestDatesAndQueryHandler_RoundTrip(t *testing.T) {
 	json.Unmarshal(queryW.Body.Bytes(), &hashes)
 	if len(hashes) != 1 || hashes[0] != hash {
 		t.Errorf("expected [%s], got %v", hash, hashes)
-	}
-}
-
-// --- exportHandler ---
-
-func TestExportHandler_MissingSource(t *testing.T) {
-	_, objPath, metaPath, _ := newTestEnv(t)
-
-	req := httptest.NewRequest(http.MethodGet, "/export", nil)
-	w := httptest.NewRecorder()
-	exportHandler(w, req, objPath, metaPath, vrEmpty())
-
-	if w.Code != http.StatusBadRequest {
-		t.Errorf("expected 400, got %d", w.Code)
-	}
-}
-
-// vrFullExport is an admin request, which a full export needs.
-func vrFullExport() VerifiedRequest {
-	return VerifiedRequest{Capability: metadata.CapabilityPayload{Perm: PermAdmin}}
-}
-
-func TestExportHandler_ReturnsGzip(t *testing.T) {
-	_, objPath, metaPath, _ := newTestEnv(t)
-
-	req := httptest.NewRequest(http.MethodGet, "/export?source=bob", nil)
-	w := httptest.NewRecorder()
-	exportHandler(w, req, objPath, metaPath, vrFullExport())
-
-	if w.Code != http.StatusOK {
-		t.Errorf("expected 200, got %d: %s", w.Code, w.Body.String())
-	}
-	ct := w.Header().Get("Content-Type")
-	if !strings.Contains(ct, "gzip") && !strings.Contains(ct, "octet-stream") {
-		t.Errorf("expected gzip content type, got %q", ct)
-	}
-}
-
-func TestExportHandler_WrongMethod(t *testing.T) {
-	_, objPath, metaPath, _ := newTestEnv(t)
-
-	req := httptest.NewRequest(http.MethodPost, "/export?source=bob", nil)
-	w := httptest.NewRecorder()
-	exportHandler(w, req, objPath, metaPath, vrEmpty())
-
-	if w.Code != http.StatusMethodNotAllowed {
-		t.Errorf("expected 405, got %d", w.Code)
-	}
-}
-
-// --- importHandler ---
-
-func TestImportHandler_Success(t *testing.T) {
-	_, objPath, metaPath, _ := newTestEnv(t)
-
-	archive := makeArchive(t, "bob")
-	req := httptest.NewRequest(http.MethodPost, "/import", bytes.NewReader(archive))
-	w := httptest.NewRecorder()
-	importHandler(w, req, objPath, metaPath, vrForHash(""))
-
-	if w.Code != http.StatusOK {
-		t.Errorf("expected 200, got %d: %s", w.Code, w.Body.String())
-	}
-	if !strings.Contains(w.Body.String(), "import successful") {
-		t.Errorf("expected success message, got %q", w.Body.String())
-	}
-}
-
-func TestImportHandler_WrongMethod(t *testing.T) {
-	_, objPath, metaPath, _ := newTestEnv(t)
-
-	req := httptest.NewRequest(http.MethodGet, "/import", nil)
-	w := httptest.NewRecorder()
-	importHandler(w, req, objPath, metaPath, vrForHash(""))
-
-	if w.Code != http.StatusMethodNotAllowed {
-		t.Errorf("expected 405, got %d", w.Code)
-	}
-}
-
-func TestImportHandler_InvalidArchive(t *testing.T) {
-	_, objPath, metaPath, _ := newTestEnv(t)
-
-	req := httptest.NewRequest(http.MethodPost, "/import", strings.NewReader("not a tar.gz"))
-	w := httptest.NewRecorder()
-	importHandler(w, req, objPath, metaPath, vrForHash(""))
-
-	if w.Code != http.StatusInternalServerError {
-		t.Errorf("expected 500, got %d", w.Code)
-	}
-}
-
-func TestImportExportRoundTrip(t *testing.T) {
-	store, objPath, metaPath, meta := newTestEnv(t)
-
-	hash := stashOne(t, store, meta, "round trip content")
-
-	nameReq := httptest.NewRequest(http.MethodPost,
-		"/name?namespace=test-user&label=roundtrip&hash="+hash, nil)
-	nameW := httptest.NewRecorder()
-	nameHandler(nameW, nameReq, meta, vrForHash(hash))
-
-	exportReq := httptest.NewRequest(http.MethodGet, "/export?source=bob", nil)
-	exportW := httptest.NewRecorder()
-	exportHandler(exportW, exportReq, objPath, metaPath, vrFullExport())
-
-	_, objPath2, metaPath2, _ := newTestEnv(t)
-	importReq := httptest.NewRequest(http.MethodPost, "/import",
-		bytes.NewReader(exportW.Body.Bytes()))
-	importW := httptest.NewRecorder()
-	importHandler(importW, importReq, objPath2, metaPath2, vrForHash(""))
-
-	if importW.Code != http.StatusOK {
-		t.Fatalf("import failed: %s", importW.Body.String())
-	}
-
-	shard := hash[0:2]
-	file := hash[2:]
-	if _, err := os.Stat(filepath.Join(objPath2, shard, file)); err != nil {
-		t.Error("expected object to exist in destination after round trip")
 	}
 }

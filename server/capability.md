@@ -102,4 +102,4 @@ Defined in `main.go` and used by `Protect`:
 |-------------|-----------|------------------------------------------------------|
 | `PermRead`  | `"read"`  | `/fetch`, `/list`, `/query`, `/namespaces`, `/names`, `/relations`, `/tags` |
 | `PermWrite` | `"write"` | `/name`                                              |
-| `PermAdmin` | `"admin"` | full `/export` (no `name` or `namespace`), `/capability`, `/capability/revoke` |
+| `PermAdmin` | `"admin"` | `/capability`, `/capability/revoke` |

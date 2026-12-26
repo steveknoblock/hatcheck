@@ -1,4 +1,4 @@
-package share
+package verify
 
 import (
 	"crypto/sha256"
@@ -64,7 +64,7 @@ func TestVerify(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			r, err := Verify(objPath, metaPath)
+			r, err := Store(objPath, metaPath)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -81,7 +81,7 @@ func TestVerifyWithoutLog(t *testing.T) {
 	if err := os.Remove(filepath.Join(metaPath, "log.json")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Verify(objPath, metaPath); err == nil {
+	if _, err := Store(objPath, metaPath); err == nil {
 		t.Error("want an error for a store with no log")
 	}
 }
